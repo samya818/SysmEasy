@@ -181,14 +181,19 @@ async def export_plm_payload(model_key: str):
 
 @app.get("/images/{image_name}")
 async def get_image(image_name: str):
+    safe_name = os.path.basename(image_name)
     candidates = [
-        os.path.join(STATIC_DIR, image_name),
-        os.path.join(GENERATED_DIR, image_name),
-        os.path.join(BASE_DIR, image_name)
+        os.path.join(STATIC_DIR, safe_name),
+        os.path.join(GENERATED_DIR, safe_name)
     ]
     for c in candidates:
-        if os.path.exists(c):
-            return FileResponse(c)
+        if os.path.exists(c) and os.path.isfile(c):
+            # Ensure resolved path is strictly within STATIC_DIR or GENERATED_DIR
+            real_c = os.path.realpath(c)
+            real_static = os.path.realpath(STATIC_DIR)
+            real_gen = os.path.realpath(GENERATED_DIR)
+            if real_c.startswith(real_static) or real_c.startswith(real_gen):
+                return FileResponse(c)
     raise HTTPException(status_code=404, detail="Image non trouvée")
 
 @app.get("/api/export-report/{model_key}")
