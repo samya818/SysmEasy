@@ -4,14 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Système Multi-Agents IA — SysML v2 | ENSAM Meknès</title>
-    <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <!-- KaTeX for Dynamic LaTeX Math Rendering -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -35,14 +29,11 @@
         ::-webkit-scrollbar-track { background: #f8fafc; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
         ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
-        .ai-glow { box-shadow: 0 0 45px -5px rgba(59, 130, 246, 0.25); }
     </style>
 </head>
-<body class="h-full flex flex-col font-sans bg-white text-slate-800 overflow-hidden select-none">
+<body class="h-full flex flex-col font-sans bg-white text-slate-800 overflow-hidden">
 
-    <!-- ============================================================== -->
-    <!-- TOP HEADER                                                     -->
-    <!-- ============================================================== -->
+    <!-- TOP HEADER (Style visuel conservé) -->
     <header class="min-h-14 sm:h-16 bg-white border-b border-slate-100 px-3 sm:px-6 py-2 sm:py-0 flex flex-wrap sm:flex-nowrap items-center justify-between shrink-0 z-20 shadow-sm gap-2">
         <div class="flex items-center gap-2.5 sm:gap-3.5">
             <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
@@ -60,22 +51,7 @@
         </div>
 
         <div class="flex items-center gap-1.5 sm:gap-3 ml-auto sm:ml-0">
-            <!-- DUAL-PERSONA SWITCHER (VUE MÉTIER VS VUE EXPERT) -->
-            <div class="flex items-center bg-slate-100 p-0.5 sm:p-1 rounded-xl border border-slate-200">
-                <button onclick="setPersonaMode('metier')" id="persona-btn-metier" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold bg-white text-blue-700 shadow-sm transition flex items-center gap-1 sm:gap-1.5">
-                    <i data-lucide="briefcase" class="w-3.5 h-3.5 text-blue-600"></i>
-                    <span class="hidden xs:inline">Métier</span>
-                    <span class="hidden md:inline">(Simple)</span>
-                </button>
-                <button onclick="setPersonaMode('expert')" id="persona-btn-expert" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-medium text-slate-500 hover:text-slate-800 transition flex items-center gap-1 sm:gap-1.5">
-                    <i data-lucide="cpu" class="w-3.5 h-3.5 text-slate-500"></i>
-                    <span class="hidden xs:inline">Expert</span>
-                    <span class="hidden md:inline">(SysML v2)</span>
-                </button>
-            </div>
-
-            <!-- BOUTON MOBILE TOGGLE SIDEBAR (DRAWER) -->
-            <button onclick="toggleMobileSidebar()" id="mobile-sidebar-btn" class="lg:hidden p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 transition" title="Ouvrir le panneau technique">
+            <button onclick="toggleMobileSidebar()" id="mobile-sidebar-btn" class="lg:hidden p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 transition" title="Panneau technique">
                 <i data-lucide="panel-right" class="w-4 h-4"></i>
             </button>
 
@@ -86,33 +62,24 @@
         </div>
     </header>
 
-    <!-- ============================================================== -->
-    <!-- MAIN WORKSPACE : EXACTLY 2 PANELS (66% CHAT | 34% RIGHT BAR)    -->
-    <!-- ============================================================== -->
+    <!-- MAIN WORKSPACE : 2 PANELS -->
     <div class="flex-1 flex overflow-hidden relative">
 
-        <!-- ============================================================== -->
-        <!-- PANEL 1 : MAIN CHAT AREA (RESPONSIVE FULL-WIDTH ON MOBILE)     -->
-        <!-- ============================================================== -->
+        <!-- PANEL 1 : CHAT UNIQUE -->
         <main class="flex-1 flex flex-col bg-slate-50/40 relative border-r border-slate-200/80 overflow-hidden w-full">
-            
-            <!-- CHAT SCROLL AREA -->
-            <div id="chat-feed" class="flex-1 overflow-y-auto p-3 sm:p-6 flex flex-col justify-between">
-                
-                <!-- WELCOME VIEW (DEFAULT INITIAL SCREEN) -->
-                <div id="welcome-view" class="my-auto max-w-2xl mx-auto w-full text-center py-4 sm:py-6 flex flex-col items-center">
-                    
 
+            <div id="chat-feed" class="flex-1 overflow-y-auto p-3 sm:p-6 flex flex-col justify-between">
+
+                <!-- WELCOME VIEW -->
+                <div id="welcome-view" class="my-auto max-w-2xl mx-auto w-full text-center py-4 sm:py-6 flex flex-col items-center">
                     <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-2">Bonjour !</h2>
                     <p class="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed mb-6 px-2">
-                        Décrivez votre besoin en langage naturel ou attachez un cahier des charges (PDF, texte) pour générer et vérifier votre architecture SysML v2.
+                        Décrivez votre besoin ou attachez un cahier des charges en PDF. Les agents analyseront le document, vous poseront leurs questions de clarification ici et généreront votre rapport PDF SysML v2.
                     </p>
-
                 </div>
 
                 <!-- MESSAGES CONTAINER -->
                 <div id="messages-list" class="space-y-4 max-w-3xl w-full mx-auto hidden pb-4"></div>
-
             </div>
 
             <!-- COMPOSER FIXED AT BOTTOM -->
@@ -120,51 +87,65 @@
                 <div class="max-w-3xl mx-auto">
                     <div id="attached-file-badge" class="hidden items-center gap-2 mb-2 px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs w-max">
                         <i data-lucide="paperclip" class="w-3.5 h-3.5"></i>
-                        <span id="attached-file-name" class="font-medium max-w-[200px] sm:max-w-xs truncate">cahier_des_charges.txt</span>
-                        <button onclick="removeAttachment()" class="text-blue-500 hover:text-blue-800 ml-1">✕</button>
+                        <span id="attached-file-name" class="font-medium max-w-[200px] sm:max-w-xs truncate"></span>
+                        <button type="button" onclick="removeAttachment()" class="text-blue-500 hover:text-blue-800 ml-1">✕</button>
                     </div>
 
                     <form id="composer-form" onsubmit="handleSendMessage(event)" class="flex items-center gap-1.5 sm:gap-2.5 bg-white border border-slate-200/90 rounded-full px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-sm focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/10 transition">
-                        <button type="button" onclick="document.getElementById('file-input').click()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition" title="Joindre un fichier">
+                        <button type="button" onclick="document.getElementById('file-input').click()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition" title="Joindre un PDF ou fichier texte">
                             <i data-lucide="plus" class="w-4 h-4"></i>
                         </button>
-                        <input type="file" id="file-input" onchange="handleFileSelected(event)" class="hidden" accept=".txt,.sysml,.pdf,.doc,.json">
+                        <input type="file" id="file-input" onchange="handleFileSelected(event)" class="hidden" accept=".pdf,.txt,.sysml,.md">
 
-                        <input type="text" id="user-input" placeholder="Tapez votre message ou besoin..." autocomplete="off" class="flex-1 bg-transparent border-0 px-2 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none">
+                        <input type="text" id="user-input" placeholder="Tapez votre message ou répondez à l'agent..." autocomplete="off" class="flex-1 bg-transparent border-0 px-2 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none">
 
-                        <button type="submit" id="btn-send" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-500/20 transition">
+                        <button type="submit" id="btn-send" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-500/20 transition disabled:opacity-50">
                             <i data-lucide="send" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
                         </button>
                     </form>
                 </div>
             </div>
-
         </main>
 
-        <!-- BACKDROP POUR MOBILE DRAWER -->
+        <!-- BACKDROP MOBILE -->
         <div id="mobile-sidebar-backdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-slate-900/40 z-30 hidden lg:hidden transition-opacity"></div>
 
-        <!-- ============================================================== -->
-        <!-- PANEL 2 : RIGHT TECHNICAL SIDEBAR                              -->
-        <!-- ============================================================== -->
+        <!-- PANEL 2 : SIDEBAR TECHNIQUE SOBRE (ÉTAT SESSION + TRACE RÉELLE + CLÉ GEMINI) -->
         <aside id="right-sidebar" class="fixed lg:static top-0 right-0 h-full w-[85%] max-w-[380px] lg:w-[280px] xl:w-[320px] bg-white flex flex-col justify-between shrink-0 overflow-hidden z-40 transition-transform duration-300 transform translate-x-full lg:translate-x-0 shadow-2xl lg:shadow-none border-l border-slate-200/80 p-4">
-            
-            <!-- HEADER MOBILE DE LA SIDEBAR (VISIBLE UNIQUEMENT SUR MOBILE) -->
-            <div class="lg:hidden h-12 border-b border-slate-100 flex items-center justify-between pb-2 shrink-0">
-                <span class="text-xs font-bold text-slate-800 flex items-center gap-2">
-                    <i data-lucide="settings" class="w-4 h-4 text-blue-600"></i>
-                    Configuration
-                </span>
-                <button type="button" onclick="toggleMobileSidebar()" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 text-xs font-semibold border border-slate-200">
-                    Fermer
-                </button>
+
+            <div class="flex-1 overflow-y-auto space-y-4">
+                <div class="lg:hidden h-12 border-b border-slate-100 flex items-center justify-between pb-2">
+                    <span class="text-xs font-bold text-slate-800 flex items-center gap-2">
+                        <i data-lucide="settings" class="w-4 h-4 text-blue-600"></i>
+                        Session & Configuration
+                    </span>
+                    <button type="button" onclick="toggleMobileSidebar()" class="px-2.5 py-1 rounded-lg text-slate-600 hover:bg-slate-100 text-xs font-semibold border border-slate-200">Fermer</button>
+                </div>
+
+                <!-- ÉTAT DE LA SESSION -->
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-800">Session agentique</span>
+                        <span id="session-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 text-slate-600">Aucune</span>
+                    </div>
+                    <p id="session-status-text" class="text-[11px] text-slate-500">En attente d'un cahier des charges (PDF ou message).</p>
+                </div>
+
+                <!-- TRACE RÉELLE DES OUTILS APPELÉS PAR GEMINI -->
+                <div class="space-y-2">
+                    <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <i data-lucide="activity" class="w-3.5 h-3.5 text-blue-600"></i>
+                        Activité réelle des agents
+                    </span>
+                    <ul id="tool-trace-list" class="space-y-1.5 text-[11px] text-slate-600">
+                        <li class="text-slate-400 italic">Aucun outil exécuté pour l'instant.</li>
+                    </ul>
+                </div>
             </div>
 
-
-
-            <!-- GEMINI API KEY WIDGET ATTACHÉ EN BAS DE LA SIDEBAR -->
+            <!-- GEMINI API KEY WIDGET -->
             <div class="pt-3 border-t border-slate-200">
-                <div id="gemini-key-panel" class="mb-3 p-3 rounded-xl bg-slate-50 border border-slate-200 shadow-sm space-y-2.5">
+                <div id="gemini-key-panel" class="hidden mb-3 p-3 rounded-xl bg-slate-50 border border-slate-200 shadow-sm space-y-2.5">
                     <div class="flex items-center justify-between">
                         <span class="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
                             <i data-lucide="key-round" class="w-3.5 h-3.5 text-blue-600"></i>
@@ -188,1502 +169,295 @@
                     <span id="gemini-key-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500">Vérification…</span>
                 </button>
             </div>
-
         </aside>
-
     </div>
 
-    <!-- SCRIPT DE GESTION UNIFIÉE SSOT (SINGLE SOURCE OF TRUTH) -->
     <script>
         lucide.createIcons();
 
-        // 1. LES MODÈLES CANONIQUES PIVOTS COMPLETS (SSOT)
-        let currentPersona = 'metier'; // 'metier' ou 'expert'
+        let sessionId = null;
+        let attachedFileName = "";
+        let attachedFileContent = "";
+        let isSending = false;
 
-        const CANONICAL_MODELS = {
-            powertrain: {
-                title: "Chaîne de Traction Hybride (IBD)",
-                badge: "Domaine Mécanique",
-                diagram_img: "/images/sysml_ibd_official_rendered.png",
-                metier: {
-                    title: "Groupe Motopropulseur & Transmission Hybride",
-                    summary: [
-                        { name: "Moteur de Traction (part motor : ElectricMotor)", role: "Fournit la force motrice principale (300 N·m) en convertissant l'électricité de la batterie en couple mécanique.", icon: "zap", color: "text-blue-600" },
-                        { name: "Arbre de Transmission (part shaft : TransmissionShaft)", role: "Axe mécanique renforcé transmettant la rotation du moteur vers les roues motrices.", icon: "repeat", color: "text-emerald-600" },
-                        { name: "Capteur Télémétrie Déporté (part sensor : StandaloneSensor)", role: "Capteur autonome mesurant la vitesse de rotation. Statut d'ingénierie : INTENTIONALLY_STANDALONE.", icon: "radio", color: "text-amber-600" }
-                    ],
-                    pdf_references: [
-                        { page: "Page 14, §3.2.1", quote: "Le moteur doit délivrer un couple nominal de 300 N·m aux roues motrices.", impact: "Définit le dimensionnement de l'arbre de transmission." },
-                        { page: "Page 22, §5.4", quote: "L'autonomie globale en mode zéro émission doit dépasser 500 km en cycle WLTP.", impact: "Conditionne la capacité minimale du pack batterie." }
-                    ],
-                    alerts: [
-                        { title: "Couplage arrière non tranché", text: "Le cahier des charges exige une motricité intégrale (4x4) mais ne précise pas si le train arrière a un arbre mécanique ou un 2e moteur électrique. Point à trancher avec les Achats.", severity: "Modérée" }
-                    ]
-                },
-                sysml_code: `package Powertrain_System {
-    // 1. Exigences Non-Fonctionnelles & Traçabilité (satisfy)
-    requirement def AutonomieWLTP {
-        doc /* L'autonomie en mode 100% électrique doit dépasser 500 km */
-        attribute minRange = 500 [km];
-    }
-    requirement def CoupleNominal {
-        doc /* Le moteur doit fournir un couple nominal supérieur à 300 N·m */
-        attribute nominalTorque = 300 [N·m];
-    }
-
-    // 2. Définitions d'Items physiques et de signaux
-    item def MechanicalTorque;
-    item def ControlSignal;
-
-    // 3. Définitions de Ports typés avec direction formelle
-    port def MechanicalDrivePort { out torque : MechanicalTorque; }
-    port def MechanicalLoadPort  { in torque : MechanicalTorque; }
-    port def CommandPort         { in cmd : ControlSignal; }
-
-    // 4. Définitions des blocs matériels (Part Definitions)
-    part def ElectricMotor {
-        satisfy CoupleNominal;
-        port p_out : MechanicalDrivePort;
-        port p_cmd : CommandPort; // Composant multi-ports
-    }
-    part def TransmissionShaft {
-        port p_in : MechanicalLoadPort;
-    }
-    part def StandaloneSensor {
-        port telemetry : CommandPort;
-    }
-
-    // 5. Architecture Interne (IBD Context)
-    part def PowertrainContext {
-        satisfy AutonomieWLTP;
-        
-        part motor : ElectricMotor;
-        part shaft : TransmissionShaft;
-        part sensor : StandaloneSensor; // Statut: INTENTIONALLY_STANDALONE
-
-        // Connexion validée avec flux d'énergie mécanique explicite
-        connect motor.p_out to shaft.p_in {
-            flow of MechanicalTorque from motor.p_out to shaft.p_in;
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
         }
 
-        // TENTATIVE INCOMPATIBLE BLOQUÉE PAR LE KNOWLEDGE GRAPH (INV-01) :
-        // connect motor.p_out to sensor.telemetry; // Rejeté : Torque != Signal !
-    }
-}`,
-                matrices: {
-                    M_domaine: [
-                        { src: "motor.p_out", dst: "shaft.p_in", dom: "mechanical_torque", status: "1 (Valide ✓)" },
-                        { src: "motor.p_out", dst: "sensor.telemetry", dom: "mechanical ≠ signal", status: "0 (Rejeté ✗)" }
-                    ],
-                    direction_logic: [
-                        { src_dir: "out", dst_dir: "in", rule: "Alimentation Source ──> Charge", status: "VALIDE ✓", class: "text-emerald-600 font-bold" },
-                        { src_dir: "out", dst_dir: "out", rule: "Conflit de Sources (Court-circuit)", status: "REJETÉ ✗", class: "text-red-600 font-bold" },
-                        { src_dir: "in", dst_dir: "in", rule: "Absence de Source (Circuit inerte)", status: "REJETÉ ✗", class: "text-red-600 font-bold" },
-                        { src_dir: "Port", dst_dir: "~Port", rule: "Interface Service Conjuguée", status: "VALIDE ✓", class: "text-emerald-600 font-bold" }
-                    ],
-                    M_item: [
-                        { name: "flow of MechanicalTorque", qty: "Moment de force / Couple", unit: "[N·m]", border: "border-emerald-200", bg: "bg-emerald-50/60", txt: "text-emerald-900" },
-                        { name: "flow of ControlSignal", qty: "Trame de consigne logique", unit: "[CAN / PWM]", border: "border-blue-200", bg: "bg-blue-50/60", txt: "text-blue-900" }
-                    ],
-                    M_statut: [
-                        { comp: "motor, shaft", desc: "Composants actifs dans le flux principal", status: "CONNECTED_ACTIVE", badge: "bg-emerald-100 text-emerald-700" },
-                        { comp: "sensor", desc: "Capteur autonome de télémétrie", status: "INTENTIONALLY_STANDALONE", badge: "bg-amber-100 text-amber-800" }
-                    ]
-                },
-                traceability: [
-                    { id: "REQ-PERF-01", name: "Autonomie WLTP", expr: "minRange >= 500 [km]" },
-                    { id: "REQ-TORQUE-02", name: "Couple Nominal", expr: "nominalTorque >= 300 [N·m]" }
-                ]
-            },
-
-            battery: {
-                title: "Système de Charge Haute Tension & Gestion Thermique",
-                badge: "Domaine Électrique & Action Flow",
-                diagram_img: "/images/battery_ibd_rendered.png",
-                metier: {
-                    title: "Gestionnaire Automatique de Charge Haute Tension",
-                    summary: [
-                        { name: "Pack Énergie & BMS (battery)", role: "Stocke l'énergie électrique du véhicule et surveille son pourcentage de charge en direct.", icon: "battery-charging", color: "text-emerald-600" },
-                        { name: "Borne / Onduleur de Charge (powerSystem)", role: "Injecte le courant régulé tant que le niveau mesuré reste sous le seuil maximal de 100%.", icon: "zap", color: "text-blue-600" },
-                        { name: "Sonde Thermique Pack (thermalSensor)", role: "Capteur autonome mesurant la température des cellules. Statut d'ingénierie : INTENTIONALLY_STANDALONE.", icon: "shield", color: "text-amber-600" }
-                    ],
-                    pdf_references: [
-                        { page: "Page 8, §2.1", quote: "La charge doit démarrer automatiquement et s'arrêter strictement à 100% sans intervention humaine.", impact: "Impose la boucle d'asservissement logiciel." },
-                        { page: "Page 11, §3.4", quote: "Sécurité thermique : interdiction formelle de continuer la charge si la batterie est pleine.", impact: "Justifie la condition de sortie qualifiée charging.monitor >= 100." }
-                    ],
-                    alerts: [
-                        { title: "Plage thermique absente du document", text: "Le cahier des charges impose une coupure de sécurité thermique mais ne chiffre aucune plage de température. L'IA suggère -10 °C à +45 °C (à trancher en réunion de projet).", severity: "À confirmer" }
-                    ]
-                },
-                sysml_code: `package 'Charging_System' {
-    private import ScalarValues::*;
-    
-    // 1. Structure matérielle avec attributs d'état bornés
-    part def Battery {
-        attribute chargeLevel : Integer; // Borné [0..100] %
-    }
-    part def PowerSystem;
-
-    // 2. Traçabilité d'Exigence Fonctionnelle
-    requirement def SecuriteSurcharge {
-        doc /* La charge doit s'arrêter strictement dès 100% */
-        attribute seuilMax = 100 [%];
-    }
-
-    // 3. Définitions d'actions avec Parameter Pins et allocations (perform)
-    action def MonitorBattery {
-        in battery : Battery;
-        out batteryCharge : Integer; // Parameter Output Pin
-    }
-    action def AddCharge {
-        inout battery : Battery;
-        in powerSystem : PowerSystem;
-    }
-    action def EndCharging;
-
-    // 4. Comportement alloué au PowerSystem avec contrôle de boucle
-    action def ChargeBattery {
-        satisfy SecuriteSurcharge;
-        inout battery : Battery;
-        in powerSystem : PowerSystem;
-        
-        loop action charging {
-            action monitor : MonitorBattery;
-            
-            then if monitor.batteryCharge < 100 {
-                action add : AddCharge;
-            }
-        } until charging.monitor.batteryCharge >= 100;
-        
-        then action endCharging : EndCharging;
-        then done;
-    }
-}`,
-                matrices: {
-                    M_domaine: [
-                        { src: "powerSystem.pwr_out", dst: "battery.pwr_in", dom: "electrical_power", status: "1 (Valide ✓)" },
-                        { src: "monitor.data_out", dst: "decision.guard", dom: "command_signal", status: "1 (Valide ✓)" }
-                    ],
-                    direction_logic: [
-                        { src_dir: "out", dst_dir: "in", rule: "Injection Énergie vers Batterie", status: "VALIDE ✓", class: "text-emerald-600 font-bold" },
-                        { src_dir: "out", dst_dir: "out", rule: "Court-circuit Électrique", status: "REJETÉ ✗", class: "text-red-600 font-bold" },
-                        { src_dir: "in", dst_dir: "in", rule: "Deux Récepteurs sans Source", status: "REJETÉ ✗", class: "text-red-600 font-bold" },
-                        { src_dir: "Port", dst_dir: "~Port", rule: "Interface Chargeur Conjuguée", status: "VALIDE ✓", class: "text-emerald-600 font-bold" }
-                    ],
-                    M_item: [
-                        { name: "flow of ElectricalPower", qty: "Puissance de charge", unit: "[W / kW]", border: "border-purple-200", bg: "bg-purple-50/60", txt: "text-purple-900" },
-                        { name: "parameter batteryCharge", qty: "Niveau de charge mesuré", unit: "[0..100] %", border: "border-emerald-200", bg: "bg-emerald-50/60", txt: "text-emerald-900" }
-                    ],
-                    M_statut: [
-                        { comp: "battery", desc: "Porte l'état physique de charge", status: "CONNECTED_ACTIVE", badge: "bg-emerald-100 text-emerald-700" },
-                        { comp: "powerSystem", desc: "Source d'énergie allouée à AddCharge", status: "CONNECTED_ACTIVE", badge: "bg-emerald-100 text-emerald-700" }
-                    ]
-                },
-                traceability: [
-                    { id: "REQ-SEC-01", name: "Sécurité Surcharge", expr: "seuilMax = 100 [%]" }
-                ]
-            }
-        };
-
-        // GESTION DU MODE BI-PROFIL (MÉTIER VS EXPERT)
-        function setPersonaMode(mode) {
-            currentPersona = mode;
-            const btnMetier = document.getElementById('persona-btn-metier');
-            const btnExpert = document.getElementById('persona-btn-expert');
-            const tabsExpert = document.getElementById('tabs-expert-bar');
-            const tabsMetier = document.getElementById('tabs-metier-bar');
-
-            if (mode === 'metier') {
-                if (btnMetier) btnMetier.className = "px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold bg-white text-blue-700 shadow-sm transition flex items-center gap-1 sm:gap-1.5";
-                if (btnExpert) btnExpert.className = "px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-medium text-slate-500 hover:text-slate-800 transition flex items-center gap-1 sm:gap-1.5";
-                if (tabsMetier) tabsMetier.classList.remove('hidden');
-                if (tabsExpert) tabsExpert.classList.add('hidden');
-                switchTab('metier-fiche');
-            } else {
-                if (btnExpert) btnExpert.className = "px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold bg-white text-blue-700 shadow-sm transition flex items-center gap-1 sm:gap-1.5";
-                if (btnMetier) btnMetier.className = "px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-medium text-slate-500 hover:text-slate-800 transition flex items-center gap-1 sm:gap-1.5";
-                if (tabsExpert) tabsExpert.classList.remove('hidden');
-                if (tabsMetier) tabsMetier.classList.add('hidden');
-                switchTab('code');
-            }
-            lucide.createIcons();
-        }
-
-        // FONCTION UNIVERSELLE DE RENDU DYNAMIQUE DE LA SIDEBAR (SSOT)
-        let activeModelGlobalKey = 'powertrain';
-
-        function renderModelToSidebar(modelKey) {
-            activeModelGlobalKey = modelKey || activeModelGlobalKey;
-            const m = CANONICAL_MODELS[activeModelGlobalKey] || CANONICAL_MODELS.powertrain;
-
-            // ==========================================
-            // 1. MISE À JOUR VUE MÉTIER
-            // ==========================================
-            const metierTitleEl = document.getElementById('metier-title');
-            if (!metierTitleEl) return; // Sidebar simplifiée : onglets supprimés
-            metierTitleEl.textContent = m.metier.title;
-
-            // Fiches Composants Métier
-            const summaryBox = document.getElementById('metier-summary-box');
-            let sumHtml = '';
-            m.metier.summary.forEach(s => {
-                sumHtml += `
-                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-blue-300 transition group">
-                        <div class="flex items-center gap-2 mb-1">
-                            <i data-lucide="${s.icon}" class="w-4 h-4 ${s.color}"></i>
-                            <h4 class="text-xs font-bold text-slate-900 group-hover:text-blue-700">${s.name}</h4>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-relaxed">${s.role}</p>
-                    </div>
-                `;
-            });
-            summaryBox.innerHTML = sumHtml;
-
-            // Sources PDF & Paragraphes
-            const pdfBox = document.getElementById('metier-pdf-box');
-            let pdfHtml = '';
-            m.metier.pdf_references.forEach(p => {
-                pdfHtml += `
-                    <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-200/70">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-blue-800 bg-white px-2 py-0.5 rounded border border-blue-200">${p.page}</span>
-                            <span class="text-[9.5px] text-blue-600 font-semibold">Exigence Formelle</span>
-                        </div>
-                        <div class="text-[11px] text-slate-700 italic mb-1.5">« ${p.quote} »</div>
-                        <div class="text-[10.5px] text-slate-500"><b class="text-slate-700">Impact :</b> ${p.impact}</div>
-                    </div>
-                `;
-            });
-            pdfBox.innerHTML = pdfHtml;
-
-            // Alertes & Zones Floues
-            const alertBox = document.getElementById('metier-alertes-box');
-            let alertHtml = '';
-            m.metier.alerts.forEach(a => {
-                alertHtml += `
-                    <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                                <i data-lucide="alert-circle" class="w-3.5 h-3.5 text-amber-600"></i>
-                                ${a.title}
-                            </span>
-                            <span class="text-[9px] font-bold text-amber-800 bg-white px-2 py-0.5 rounded border border-amber-300">Vigilance ${a.severity}</span>
-                        </div>
-                        <p class="text-[11px] text-amber-900/80 leading-relaxed">${a.text}</p>
-                    </div>
-                `;
-            });
-            alertBox.innerHTML = alertHtml;
-            document.getElementById('metier-alert-count').textContent = `${m.metier.alerts.length} alerte${m.metier.alerts.length > 1 ? 's' : ''}`;
-
-            // ==========================================
-            // 2. MISE À JOUR VUE EXPERT (SYSML V2 & MATRICES)
-            // ==========================================
-            document.getElementById('kg-scenario-title').textContent = m.title;
-            document.getElementById('kg-scenario-badge').textContent = m.badge;
-            document.getElementById('sysml-code-block').textContent = m.sysml_code;
-
-            // =========================================================================
-            // SECTION REVUE MÉTIER & COHÉRENCE PHYSIQUE (EX-MATRICES KG)
-            // =========================================================================
-            const kgContainer = document.getElementById('kg-dynamic-container');
-            const isBat = (modelKey === 'battery');
-
-            let kgHtml = `
-                <!-- 1. BARRE DE PILOTAGE ET D'AVANCEMENT DE LA REVUE -->
-                <div class="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl space-y-3">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <h4 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                                <i data-lucide="clipboard-check" class="w-4 h-4 text-blue-600"></i>
-                                <span>Revue de Cohérence Métier &amp; Règles Physiques</span>
-                            </h4>
-                            <p class="text-[11px] text-slate-500 mt-0.5">Validez ce que l'IA a compris du cahier des charges :</p>
-                        </div>
-                        <span id="review-progress-badge" class="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                            2 / 3 Validés (67%)
-                        </span>
-                    </div>
-
-                    <!-- BARRE DE PROGRESSION -->
-                    <div class="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                        <div id="review-progress-bar" class="bg-emerald-500 h-full rounded-full transition-all duration-300" style="width: 67%;"></div>
-                    </div>
-
-                    <!-- FILTRES & ACTION GROUPÉE -->
-                    <div class="flex items-center justify-between pt-1">
-                        <div class="flex items-center gap-1.5" id="review-filter-group">
-                            <button type="button" id="filter-btn-all" onclick="filterReviewCards('all')" class="rev-filter-btn px-2.5 py-1 text-[10.5px] font-semibold bg-white text-blue-600 border border-blue-300 rounded-lg shadow-2xs">Tous (3)</button>
-                            <button type="button" id="filter-btn-alert" onclick="filterReviewCards('alert')" class="rev-filter-btn px-2.5 py-1 text-[10.5px] font-medium bg-white text-slate-600 hover:text-amber-700 border border-slate-200 rounded-lg">Alertes (1)</button>
-                            <button type="button" id="filter-btn-pending" onclick="filterReviewCards('pending')" class="rev-filter-btn px-2.5 py-1 text-[10.5px] font-medium bg-white text-slate-600 hover:text-blue-600 border border-slate-200 rounded-lg">En attente (0)</button>
-                        </div>
-                        <button type="button" onclick="validateAllEligible()" class="text-[10.5px] text-emerald-700 hover:text-emerald-800 font-bold flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100/80 px-2.5 py-1 rounded-lg border border-emerald-200 transition cursor-pointer">
-                            <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
-                            <span>Tout valider</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- 2. CARTES D'AFFIRMATION EN LANGAGE NATUREL AVEC ACTIONS 1-CLIC -->
-                <div id="review-cards-list" class="space-y-3">
-            `;
-
-            if (isBat) {
-                // SCÉNARIO BATTERIE
-                kgHtml += `
-                    <!-- CARTE 1 : PUISSANCE ÉLECTRIQUE -->
-                    <div class="review-card bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-2.5 shadow-2xs transition hover:border-blue-300" data-status="validated">
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                <span class="font-bold text-slate-900">Transfert de Puissance Électrique</span>
-                                <span class="px-2 py-0.5 rounded text-[9.5px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">Énergie Électrique</span>
-                            </div>
-                            <span class="card-status-pill text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
-                                <i data-lucide="check" class="w-3 h-3 stroke-[3]"></i> Validé Métier
-                            </span>
-                        </div>
-
-                        <p class="text-slate-700 leading-relaxed">
-                            La <b>Borne de Recharge</b> (<code>powerSystem</code>) injecte du courant continu haute puissance dans le <b>Pack Batterie</b> (<code>battery</code>) exprimé en kilowatts [<b>kW</b>].
-                        </p>
-
-                        <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2">
-                            <span class="text-[10px] font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 shrink-0">Page 8, §2.1</span>
-                            <span class="text-[10.5px] text-slate-600 italic">« La charge rapide s'effectue en courant continu DC avec une puissance maximale admissible de 350 kW. »</span>
-                        </div>
-
-                        <!-- ÉDITEUR RAPIDE (INLINE) -->
-                        <div id="edit-box-bat-1" class="hidden p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
-                            <div class="font-bold text-slate-800 text-[11px]">Modifier les paramètres du flux :</div>
-                            <div class="grid grid-cols-2 gap-2 text-slate-700">
-                                <div>
-                                    <label class="text-[10px] text-slate-500 block mb-0.5">Unité de mesure :</label>
-                                    <select id="edit-unit-bat-1" class="w-full bg-white border border-slate-300 rounded p-1 text-xs font-mono">
-                                        <option value="kW" selected>kW (Kilowatts)</option>
-                                        <option value="W">W (Watts)</option>
-                                        <option value="MW">MW (Mégawatts)</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label class="text-[10px] text-slate-500 block mb-0.5">Sens du flux :</label>
-                                    <select id="edit-dir-bat-1" class="w-full bg-white border border-slate-300 rounded p-1 text-xs">
-                                        <option value="normal" selected>powerSystem ──> battery</option>
-                                        <option value="reverse">battery ──> powerSystem (V2G)</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="flex justify-end gap-1.5 pt-1">
-                                <button type="button" onclick="cancelQuickEdit('edit-box-bat-1')" class="px-2 py-0.5 rounded text-[10px] text-slate-600 hover:bg-slate-200">Annuler</button>
-                                <button type="button" onclick="applyQuickEdit('edit-box-bat-1', 'Transfert de Puissance')" class="px-2.5 py-0.5 rounded text-[10px] bg-blue-600 text-white font-bold">Appliquer</button>
-                            </div>
-                        </div>
-
-                        <div class="flex items-center justify-between pt-1 border-t border-slate-100">
-                            <button type="button" onclick="toggleTechnicalDetails('tech-bat-1')" class="text-[10.5px] text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium cursor-pointer">
-                                <i data-lucide="code-2" class="w-3.5 h-3.5 text-blue-600"></i>
-                                <span>Détails formels &amp; Invariants</span>
-                                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
-                            </button>
-                            <div class="flex items-center gap-1.5">
-                                <button type="button" onclick="markAsFlagged(this, 'Flux puissance électrique')" class="px-2.5 py-1 text-[10px] rounded-lg font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer">
-                                    Zone floue
-                                </button>
-                                <button type="button" onclick="openQuickEdit('edit-box-bat-1')" class="px-2.5 py-1 text-[10px] rounded-lg font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer">
-                                    Modifier
-                                </button>
-                                <button type="button" onclick="confirmValidation(this)" class="px-3 py-1 text-[10px] rounded-lg font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 transition flex items-center gap-1 cursor-pointer">
-                                    <i data-lucide="check" class="w-3 h-3"></i> C'est exact
-                                </button>
-                            </div>
-                        </div>
-
-                        <div id="tech-bat-1" class="hidden mt-2 p-2.5 rounded-xl bg-slate-900 text-blue-200 text-[10.5px] font-mono space-y-1.5">
-                            <div class="text-slate-400 font-sans text-[10px] font-bold">RÈGLES FORMELLES SOUS LE CAPOT :</div>
-                            <div>• [INV-01] $M_{\\text{domaine}}$ : ELECTRICAL_POWER ──> ELECTRICAL_POWER (1 - Valide)</div>
-                            <div>• [INV-02] $T_{\\text{dir}}$ : powerSystem.p_out (out) ──> battery.p_in (in) (Valide ✓)</div>
-                            <div>• [INV-03] $M_{\\text{item}}$ : flow of ElectricalPower [kW] conforme taxonomie SI</div>
-                            <div class="text-emerald-400">• SysML v2 : connect powerSystem.p_out to battery.p_in { flow of ElectricalPower; }</div>
-                        </div>
-                    </div>
-
-                    <!-- CARTE 2 : SONDE THERMIQUE (ZONE FLOU / STANDALONE) -->
-                    <div class="review-card bg-amber-50/40 border border-amber-200 rounded-2xl p-3.5 text-xs space-y-2.5 shadow-2xs transition hover:border-amber-400" data-status="alert">
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                                <span class="font-bold text-amber-950">Surveillance Thermique des Cellules</span>
-                                <span class="px-2 py-0.5 rounded text-[9.5px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">Composant Autonome</span>
-                            </div>
-                            <span class="card-status-pill text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 flex items-center gap-1">
-                                Point à Confirmer
-                            </span>
-                        </div>
-
-                        <p class="text-slate-700 leading-relaxed">
-                            La <b>Sonde de Température</b> (<code>thermalSensor</code>) fonctionne en capteur autonome dédié à la protection thermique du pack. 
-                            <span class="text-amber-900 font-semibold bg-amber-100/80 px-1.5 py-0.5 rounded block mt-1">Valeur absente du cahier des charges — Suggestion IA à valider : plage thermique recommandée -10 °C à +45 °C (standard ISO 6469-1).</span>
-                        </p>
-
-                        <div class="p-2 rounded-xl bg-white border border-amber-200 flex items-start gap-2">
-                            <span class="text-[10px] font-mono font-bold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-300 text-amber-900 shrink-0">Page 11, §3.4</span>
-                            <span class="text-[10.5px] text-slate-600 italic">« Sécurité thermique : interdiction formelle de continuer la charge si la température excède le seuil critique. »</span>
-                        </div>
-
-                        <div class="flex items-center justify-between pt-1 border-t border-amber-200/60">
-                            <button type="button" onclick="toggleTechnicalDetails('tech-bat-2')" class="text-[10.5px] text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium cursor-pointer">
-                                <i data-lucide="code-2" class="w-3.5 h-3.5 text-blue-600"></i>
-                                <span>Détails formels &amp; Invariants</span>
-                                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
-                            </button>
-                            <div class="flex items-center gap-1.5">
-                                <button type="button" onclick="markAsFlagged(this, 'Température ambiante max non chiffrée')" class="px-2.5 py-1 text-[10px] rounded-lg font-bold text-amber-800 bg-amber-200/70 hover:bg-amber-300 border border-amber-300 transition cursor-pointer">
-                                    Transférer aux Zones Floues →
-                                </button>
-                                <button type="button" onclick="confirmValidation(this)" class="px-3 py-1 text-[10px] rounded-lg font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 transition cursor-pointer">
-                                    Valider tel quel
-                                </button>
-                            </div>
-                        </div>
-
-                        <div id="tech-bat-2" class="hidden mt-2 p-2.5 rounded-xl bg-slate-900 text-amber-200 text-[10.5px] font-mono space-y-1.5">
-                            <div class="text-slate-400 font-sans text-[10px] font-bold">RÈGLES FORMELLES SOUS LE CAPOT :</div>
-                            <div>• [INV-05] $M_{\\text{statut}}$ : thermalSensor est de degré 0 (non connecté au circuit puissance)</div>
-                            <div>• Statut formel : INTENTIONALLY_STANDALONE (Conforme - Pas une omission)</div>
-                            <div class="text-amber-400">• SysML v2 : part thermalSensor : TemperatureSensor; // Autonome</div>
-                        </div>
-                    </div>
-
-                    <!-- CARTE 3 : BOUCLE D'ASSERVISSEMENT -->
-                    <div class="review-card bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-2.5 shadow-2xs transition hover:border-blue-300" data-status="validated">
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                <span class="font-bold text-slate-900">Boucle de Contrôle &amp; Coupure Automatique</span>
-                                <span class="px-2 py-0.5 rounded text-[9.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Algorithme</span>
-                            </div>
-                            <span class="card-status-pill text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
-                                <i data-lucide="check" class="w-3 h-3 stroke-[3]"></i> Validé Métier
-                            </span>
-                        </div>
-
-                        <p class="text-slate-700 leading-relaxed">
-                            Le superviseur mesure en continu la charge via <code>out batteryCharge</code>. Tant que <b>&lt; 100%</b>, le courant est maintenu. Dès <b>&gt;= 100%</b>, l'alimentation se coupe automatiquement.
-                        </p>
-
-                        <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2">
-                            <span class="text-[10px] font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 shrink-0">Page 8, §2.2</span>
-                            <span class="text-[10.5px] text-slate-600 italic">« La charge doit s'interrompre automatiquement et strictement dès que 100% est atteint. »</span>
-                        </div>
-
-                        <div class="flex items-center justify-between pt-1 border-t border-slate-100">
-                            <button type="button" onclick="toggleTechnicalDetails('tech-bat-3')" class="text-[10.5px] text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium cursor-pointer">
-                                <i data-lucide="code-2" class="w-3.5 h-3.5 text-blue-600"></i>
-                                <span>Détails formels &amp; Invariants</span>
-                                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
-                            </button>
-                            <div class="flex items-center gap-1.5">
-                                <button type="button" onclick="markAsFlagged(this, 'Seuil coupure 100%')" class="px-2.5 py-1 text-[10px] rounded-lg font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer">
-                                    Zone floue
-                                </button>
-                                <button type="button" onclick="confirmValidation(this)" class="px-3 py-1 text-[10px] rounded-lg font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 transition flex items-center gap-1 cursor-pointer">
-                                    <i data-lucide="check" class="w-3 h-3"></i> C'est exact
-                                </button>
-                            </div>
-                        </div>
-
-                        <div id="tech-bat-3" class="hidden mt-2 p-2.5 rounded-xl bg-slate-900 text-emerald-200 text-[10.5px] font-mono space-y-1.5">
-                            <div class="text-slate-400 font-sans text-[10px] font-bold">RÈGLES FORMELLES SOUS LE CAPOT :</div>
-                            <div>• [INV-04] Action_Allocation_Data : ChargeBattery performée par powerSystem</div>
-                            <div>• Broche de données out : out batteryCharge : Integer (alimente décision)</div>
-                            <div>• Sortie qualifiée : until charging.monitor.batteryCharge >= 100;</div>
-                        </div>
-                    </div>
-                `;
-            } else {
-                // SCÉNARIO POWERTRAIN / PAR DÉFAUT
-                kgHtml += `
-                    <!-- CARTE 1 : TRANSMISSION COUPLE MÉCANIQUE -->
-                    <div class="review-card bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-2.5 shadow-2xs transition hover:border-blue-300" data-status="validated">
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                <span class="font-bold text-slate-900">Transmission du Couple Mécanique</span>
-                                <span class="px-2 py-0.5 rounded text-[9.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Force Mécanique</span>
-                            </div>
-                            <span class="card-status-pill text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
-                                <i data-lucide="check" class="w-3 h-3 stroke-[3]"></i> Validé Métier
-                            </span>
-                        </div>
-
-                        <p class="text-slate-700 leading-relaxed">
-                            Le <b>Moteur Électrique Principal</b> (<code>motor</code>) transmet un couple de rotation mécanique à l'<b>Arbre de Transmission</b> (<code>shaft</code>) d'une valeur nominale de <b>300 N·m</b>.
-                        </p>
-
-                        <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2">
-                            <span class="text-[10px] font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 shrink-0">Page 14, §3.2.1</span>
-                            <span class="text-[10.5px] text-slate-600 italic">« Le groupe motopropulseur doit délivrer un couple nominal supérieur ou égal à 300 N·m aux roues motrices. »</span>
-                        </div>
-
-                        <div class="flex items-center justify-between pt-1 border-t border-slate-100">
-                            <button type="button" onclick="toggleTechnicalDetails('tech-pwt-1')" class="text-[10.5px] text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium cursor-pointer">
-                                <i data-lucide="code-2" class="w-3.5 h-3.5 text-blue-600"></i>
-                                <span>Détails formels &amp; Invariants</span>
-                                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
-                            </button>
-                            <div class="flex items-center gap-1.5">
-                                <button type="button" onclick="markAsFlagged(this, 'Couple 300 N.m')" class="px-2.5 py-1 text-[10px] rounded-lg font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer">
-                                    Zone floue
-                                </button>
-                                <button type="button" onclick="confirmValidation(this)" class="px-3 py-1 text-[10px] rounded-lg font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 transition flex items-center gap-1 cursor-pointer">
-                                    <i data-lucide="check" class="w-3 h-3"></i> C'est exact
-                                </button>
-                            </div>
-                        </div>
-
-                        <div id="tech-pwt-1" class="hidden mt-2 p-2.5 rounded-xl bg-slate-900 text-emerald-200 text-[10.5px] font-mono space-y-1.5">
-                            <div class="text-slate-400 font-sans text-[10px] font-bold">RÈGLES FORMELLES SOUS LE CAPOT :</div>
-                            <div>• [INV-01] $M_{\\text{domaine}}$ : MECHANICAL_TORQUE ──> MECHANICAL_TORQUE (1 - Valide)</div>
-                            <div>• [INV-02] $T_{\\text{dir}}$ : motor.p_out (out) ──> shaft.p_in (in) (Valide ✓)</div>
-                            <div>• [INV-03] $M_{\\text{item}}$ : flow of MechanicalTorque [N·m] conforme SI</div>
-                            <div class="text-emerald-400">• SysML v2 : connect motor.p_out to shaft.p_in { flow of MechanicalTorque; }</div>
-                        </div>
-                    </div>
-
-                    <!-- CARTE 2 : COMMANDE CAN MULTI-PORTS -->
-                    <div class="review-card bg-white border border-slate-200 rounded-2xl p-3.5 text-xs space-y-2.5 shadow-2xs transition hover:border-blue-300" data-status="validated">
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                <span class="font-bold text-slate-900">Consignes CAN &amp; Composant Multi-Ports</span>
-                                <span class="px-2 py-0.5 rounded text-[9.5px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">Signal Numérique</span>
-                            </div>
-                            <span class="card-status-pill text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
-                                <i data-lucide="check" class="w-3 h-3 stroke-[3]"></i> Validé Métier
-                            </span>
-                        </div>
-
-                        <p class="text-slate-700 leading-relaxed">
-                            Le <b>Moteur Électrique</b> possède deux interfaces : sa sortie mécanique principale et une entrée de commande logique (<code>p_cmd</code>) connectée au bus CAN.
-                        </p>
-
-                        <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2">
-                            <span class="text-[10px] font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 shrink-0">Page 18, §4.1</span>
-                            <span class="text-[10.5px] text-slate-600 italic">« Les ordres de couple et régulation de vitesse transitent par bus CAN haute vitesse. »</span>
-                        </div>
-
-                        <div class="flex items-center justify-between pt-1 border-t border-slate-100">
-                            <button type="button" onclick="toggleTechnicalDetails('tech-pwt-2')" class="text-[10.5px] text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium cursor-pointer">
-                                <i data-lucide="code-2" class="w-3.5 h-3.5 text-blue-600"></i>
-                                <span>Détails formels &amp; Invariants</span>
-                                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
-                            </button>
-                            <div class="flex items-center gap-1.5">
-                                <button type="button" onclick="confirmValidation(this)" class="px-3 py-1 text-[10px] rounded-lg font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 transition flex items-center gap-1 cursor-pointer">
-                                    <i data-lucide="check" class="w-3 h-3"></i> C'est exact
-                                </button>
-                            </div>
-                        </div>
-
-                        <div id="tech-pwt-2" class="hidden mt-2 p-2.5 rounded-xl bg-slate-900 text-blue-200 text-[10.5px] font-mono space-y-1.5">
-                            <div class="text-slate-400 font-sans text-[10px] font-bold">RÈGLES FORMELLES SOUS LE CAPOT :</div>
-                            <div>• Preuve Multi-ports : ElectricMotor possède p_out (MechanicalDrivePort) et p_cmd (CommandPort)</div>
-                            <div>• Invariant INV-01 : Rejet formel d'un raccordement direct p_out (couple) vers p_cmd (signal)</div>
-                        </div>
-                    </div>
-
-                    <!-- CARTE 3 : CAPTEUR AUTONOME DÉPORTÉ -->
-                    <div class="review-card bg-amber-50/40 border border-amber-200 rounded-2xl p-3.5 text-xs space-y-2.5 shadow-2xs transition hover:border-amber-400" data-status="pending">
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
-                                <span class="font-bold text-amber-950">Capteur Télémétrie Déporté</span>
-                                <span class="px-2 py-0.5 rounded text-[9.5px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">Autonome</span>
-                            </div>
-                            <span class="card-status-pill text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 flex items-center gap-1">
-                                En attente de validation
-                            </span>
-                        </div>
-
-                        <p class="text-slate-700 leading-relaxed">
-                            Le <b>Capteur de Vitesse Télémétrie</b> (<code>sensor</code>) est autonome et transmet ses mesures par radio sans faisceau filaire principal. Statut : autonome déconnecté (non-omission).
-                        </p>
-
-                        <div class="p-2 rounded-xl bg-white border border-amber-200 flex items-start gap-2">
-                            <span class="text-[10px] font-mono font-bold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-300 text-amber-900 shrink-0">Page 19, §4.3</span>
-                            <span class="text-[10.5px] text-slate-600 italic">« Mesures de vitesse transmises par capteur autonome sans impacter le faisceau principal. »</span>
-                        </div>
-
-                        <div class="flex items-center justify-between pt-1 border-t border-amber-200/60">
-                            <button type="button" onclick="toggleTechnicalDetails('tech-pwt-3')" class="text-[10.5px] text-slate-500 hover:text-slate-800 flex items-center gap-1 font-medium cursor-pointer">
-                                <i data-lucide="code-2" class="w-3.5 h-3.5 text-blue-600"></i>
-                                <span>Détails formels &amp; Invariants</span>
-                                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
-                            </button>
-                            <div class="flex items-center gap-1.5">
-                                <button type="button" onclick="confirmValidation(this)" class="px-3 py-1 text-[10px] rounded-lg font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 transition flex items-center gap-1 cursor-pointer">
-                                    <i data-lucide="check" class="w-3 h-3"></i> C'est exact
-                                </button>
-                            </div>
-                        </div>
-
-                        <div id="tech-pwt-3" class="hidden mt-2 p-2.5 rounded-xl bg-slate-900 text-amber-200 text-[10.5px] font-mono space-y-1.5">
-                            <div class="text-slate-400 font-sans text-[10px] font-bold">RÈGLES FORMELLES SOUS LE CAPOT :</div>
-                            <div>• [INV-05] Topology_Closure : StandaloneSensor certifié INTENTIONALLY_STANDALONE</div>
-                            <div class="text-amber-400">• SysML v2 : part sensor : StandaloneSensor; // Statut explicitement validé</div>
-                        </div>
-                    </div>
-                `;
-            }
-
-            kgHtml += `</div>`;
-            kgContainer.innerHTML = kgHtml;
-            updateReviewProgress();
-
-            // Traçabilité des exigences
-            const traceBox = document.getElementById('audit-traceability-box');
-            let trHtml = '';
-            m.traceability.forEach(t => {
-                trHtml += `
-                    <div class="p-2 rounded-lg bg-white border border-slate-200 flex justify-between items-center">
-                        <div>
-                            <div class="font-bold text-slate-800 text-[11px]">${t.id} : ${t.name}</div>
-                            <div class="text-[10px] text-slate-500 font-mono">${t.expr}</div>
-                        </div>
-                        <span class="text-[9px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">satisfy ✓</span>
-                    </div>
-                `;
-            });
-            traceBox.innerHTML = trHtml;
-
-            // Déclenchement automatique de KaTeX
-            if (window.renderMathInElement) {
-                renderMathInElement(kgContainer, {
-                    delimiters: [
-                        {left: "$$", right: "$$", display: true},
-                        {left: "$", right: "$", display: false}
-                    ],
-                    throwOnError: false
-                });
-            }
-            lucide.createIcons();
-        }
-
-        // TAB SWITCHER
-        function switchTab(tabName) {
-            document.querySelectorAll('.tab-btn').forEach(btn => {
-                btn.className = "tab-btn flex-1 py-3 text-xs font-medium text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center justify-center gap-1.5 transition";
-            });
-            document.querySelectorAll('.tab-content').forEach(content => {
-                content.classList.add('hidden');
-            });
-
-            const activeBtn = document.getElementById('tab-' + tabName);
-            const activeContent = document.getElementById('content-' + tabName);
-
-            if (activeBtn && activeContent) {
-                activeBtn.className = "tab-btn flex-1 py-3 text-xs font-semibold text-blue-600 border-b-2 border-blue-600 flex items-center justify-center gap-1.5 transition";
-                activeContent.classList.remove('hidden');
-            }
-        }
-
-        function switchMetierTab(subTab) {
-            if (subTab === 'pdf') switchTab('metier-pdf');
-            else if (subTab === 'zones' || subTab === 'alertes') switchTab('metier-alertes');
-            else if (subTab === 'statut') switchTab('metier-statut');
-            else switchTab('metier-fiche');
-        }
-
-        // ==============================================================
-        // GESTIONNAIRES D'INTERACTION REVUE MÉTIER & COHÉRENCE (EX-MATRICES KG)
-        // ==============================================================
-        function toggleTechnicalDetails(techId) {
-            const el = document.getElementById(techId);
-            if (!el) return;
-            el.classList.toggle('hidden');
-        }
-
-        // NOTIFICATION TOAST EN LANGAGE NATUREL SANS POPUP BLOQUANTE
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toast-container');
-            if (!container) return;
-            const toast = document.createElement('div');
-            const bg = type === 'success' ? 'bg-emerald-800 text-emerald-50 border-emerald-600' :
-                       type === 'warning' ? 'bg-amber-800 text-amber-50 border-amber-600' :
-                       type === 'info' ? 'bg-blue-800 text-blue-50 border-blue-600' :
-                       'bg-slate-900 text-white border-slate-700';
-            const icon = type === 'success' ? 'check-circle' :
-                         type === 'warning' ? 'alert-triangle' :
-                         type === 'info' ? 'info' : 'bell';
-            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold transition-all duration-300 transform translate-y-3 opacity-0 ${bg}`;
-            toast.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
-            container.appendChild(toast);
-            lucide.createIcons();
-            setTimeout(() => {
-                toast.classList.remove('translate-y-3', 'opacity-0');
-                toast.classList.add('translate-y-0', 'opacity-100');
-            }, 20);
-            setTimeout(() => {
-                toast.classList.remove('opacity-100');
-                toast.classList.add('opacity-0', 'translate-y-2');
-                setTimeout(() => toast.remove(), 350);
-            }, 2800);
-        }
-
-        function confirmValidation(btn) {
-            const card = btn.closest('.review-card');
-            if (!card) return;
-            card.setAttribute('data-status', 'validated');
-            card.classList.remove('bg-amber-50/40', 'border-amber-200');
-            card.classList.add('bg-white', 'border-emerald-200');
-            
-            const pill = card.querySelector('.card-status-pill');
-            if (pill) {
-                pill.className = "card-status-pill text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1";
-                pill.innerHTML = `<i data-lucide="check" class="w-3 h-3 stroke-[3]"></i> Validé Métier`;
-            }
-            btn.className = "px-3 py-1 text-[10px] rounded-lg font-bold text-emerald-800 bg-emerald-200 border border-emerald-300 transition flex items-center gap-1 cursor-default";
-            btn.innerHTML = `<i data-lucide="check" class="w-3 h-3"></i> Validé`;
-            lucide.createIcons();
-            updateReviewProgress();
-            showToast("Point validé avec succès (enregistré dans la revue locale)", "success");
-        }
-
-        function markAsFlagged(btn, topic) {
-            const card = btn.closest('.review-card');
-            if (!card) return;
-            card.setAttribute('data-status', 'alert');
-            card.classList.add('bg-amber-50/40', 'border-amber-200');
-            
-            const pill = card.querySelector('.card-status-pill');
-            if (pill) {
-                pill.className = "card-status-pill text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 flex items-center gap-1";
-                pill.innerHTML = `Zone floue Signalée`;
-            }
-            updateReviewProgress();
-            showToast(`"${topic}" transféré aux zones floues`, "warning");
-            setPersonaMode('metier');
-            switchMetierTab('zones');
-        }
-
-        function openQuickEdit(boxId) {
-            const el = document.getElementById(boxId);
-            if (el) el.classList.remove('hidden');
-        }
-
-        function cancelQuickEdit(boxId) {
-            const el = document.getElementById(boxId);
-            if (el) el.classList.add('hidden');
-        }
-
-        function applyQuickEdit(boxId, title) {
-            cancelQuickEdit(boxId);
-            showToast(`Mise à jour — ${title} » mis à jour — 5 Invariants re-vérifiés (Conforme)`, "info");
-            updateReviewProgress();
-        }
-
-        function validateAllEligible() {
-            document.querySelectorAll('.review-card').forEach(card => {
-                card.setAttribute('data-status', 'validated');
-                card.classList.remove('bg-amber-50/40', 'border-amber-200');
-                card.classList.add('bg-white', 'border-emerald-200');
-                const pill = card.querySelector('.card-status-pill');
-                if (pill) {
-                    pill.className = "card-status-pill text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1";
-                    pill.innerHTML = `<i data-lucide="check" class="w-3 h-3 stroke-[3]"></i> Validé Métier`;
-                }
-            });
-            updateReviewProgress();
-            lucide.createIcons();
-            showToast("Tous les points éligibles ont été validés (100%)", "success");
-        }
-
-        function filterReviewCards(filterType) {
-            const cards = document.querySelectorAll('.review-card');
-            document.querySelectorAll('.rev-filter-btn').forEach(btn => {
-                btn.className = "rev-filter-btn px-2.5 py-1 text-[10.5px] font-medium bg-white text-slate-600 border border-slate-200 rounded-lg";
-            });
-            if (window.event && window.event.target) {
-                window.event.target.className = "rev-filter-btn px-2.5 py-1 text-[10.5px] font-semibold bg-white text-blue-600 border border-blue-300 rounded-lg shadow-2xs";
-            }
-
-            cards.forEach(card => {
-                const status = card.getAttribute('data-status');
-                if (filterType === 'all') {
-                    card.classList.remove('hidden');
-                } else if (filterType === 'alert') {
-                    if (status === 'alert') card.classList.remove('hidden');
-                    else card.classList.add('hidden');
-                } else if (filterType === 'pending') {
-                    if (status === 'pending') card.classList.remove('hidden');
-                    else card.classList.add('hidden');
-                }
-            });
-        }
-
-        function updateReviewProgress() {
-            const cards = document.querySelectorAll('.review-card');
-            const total = cards.length;
-            let validated = 0;
-            let alerts = 0;
-            let pending = 0;
-            cards.forEach(c => {
-                const st = c.getAttribute('data-status');
-                if (st === 'validated') validated++;
-                else if (st === 'alert') alerts++;
-                else pending++;
-            });
-            const pct = total > 0 ? Math.round((validated / total) * 100) : 100;
-            const badge = document.getElementById('review-progress-badge');
-            const bar = document.getElementById('review-progress-bar');
-            if (badge) badge.textContent = `${validated} / ${total} Validés (${pct}%)`;
-            if (bar) bar.style.width = `${pct}%`;
-
-            // Mise à jour synchrone et exacte des 3 boutons de filtre
-            const btnAll = document.getElementById('filter-btn-all');
-            const btnAlert = document.getElementById('filter-btn-alert');
-            const btnPending = document.getElementById('filter-btn-pending');
-            if (btnAll) btnAll.textContent = `Tous (${total})`;
-            if (btnAlert) btnAlert.textContent = `Alertes ($\{alerts\})`;
-            if (btnPending) btnPending.textContent = `En attente (${pending})`;
-        }
-
-        // TOGGLE COLLAPSIBLE IN PLM
-        function toggleDetails() {
-            const panel = document.getElementById('details-panel');
-            const chevron = document.getElementById('details-chevron');
-            if (panel.classList.contains('hidden')) {
-                panel.classList.remove('hidden');
-                chevron.classList.add('rotate-180');
-            } else {
-                panel.classList.add('hidden');
-                chevron.classList.remove('rotate-180');
-            }
-        }
-
-        // --- PLM Sandbox Functions (honnêtes, sans fausse connexion) ---
-
-        function togglePLMConfigForm() {
-            const panel = document.getElementById('plm-config-panel');
-            const chevron = document.getElementById('plm-config-chevron');
-            panel.classList.toggle('hidden');
-            chevron.classList.toggle('rotate-180');
-        }
-
-        async function testPLMConnection() {
-            const btn = document.getElementById('plm-test-btn');
-            const resultEl = document.getElementById('plm-test-result');
-            const serverUrl = document.getElementById('plm-server-url').value.trim();
-            const apiToken = document.getElementById('plm-api-token').value.trim();
-
-            if (!serverUrl) {
-                resultEl.textContent = "Veuillez saisir l'URL du serveur.";
-                resultEl.className = "text-[11px] text-amber-600 text-center";
-                resultEl.classList.remove('hidden');
-                return;
-            }
-
-            btn.disabled = true;
-            btn.innerHTML = `<i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i> Test en cours…`;
-            lucide.createIcons();
-            resultEl.classList.add('hidden');
-
-            try {
-                const res = await fetch('/api/plm/test-connection', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ server_url: serverUrl, api_token: apiToken })
-                });
-                const data = await res.json();
-                resultEl.textContent = data.message || "Réponse reçue du serveur.";
-                resultEl.className = "text-[11px] text-slate-600 text-center";
-                resultEl.classList.remove('hidden');
-            } catch (err) {
-                resultEl.textContent = "Impossible de joindre le serveur. Vérifiez l'URL et le réseau.";
-                resultEl.className = "text-[11px] text-red-600 text-center";
-                resultEl.classList.remove('hidden');
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = `<i data-lucide="plug" class="w-3.5 h-3.5"></i> Tester la connexion`;
-                lucide.createIcons();
-            }
-        }
-
-        async function exportPLMPayload() {
-            const btn = document.getElementById('plm-export-btn');
-            const modelKey = window.activeModelKey || 'powertrain';
-            btn.disabled = true;
-            btn.innerHTML = `<i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i> Génération…`;
-            lucide.createIcons();
-            try {
-                const res = await fetch(`/api/plm/export-payload/${modelKey}`);
-                if (!res.ok) throw new Error('Erreur serveur');
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `sysml_v2_oslc_payload_${modelKey}.json`;
-                a.click();
-                URL.revokeObjectURL(url);
-            } catch (err) {
-                alert('Erreur lors de la génération du payload. Vérifiez que le modèle est analysé.');
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = `<i data-lucide="download" class="w-3.5 h-3.5"></i> Télécharger le payload OSLC/SysML v2`;
-                lucide.createIcons();
-            }
-        }
-
-        let currentAttachedFile = null;
-        function handleFileSelected(e) {
-            const file = e.target.files[0];
+        function handleFileSelected(event) {
+            const file = event.target.files?.[0];
             if (!file) return;
-            currentAttachedFile = file;
-            document.getElementById('attached-file-name').textContent = file.name;
-            document.getElementById('attached-file-badge').classList.remove('hidden');
-            document.getElementById('attached-file-badge').classList.add('flex');
+            attachedFileName = file.name;
+            const reader = new FileReader();
+            if (file.name.toLowerCase().endsWith(".pdf")) {
+                reader.onload = (e) => {
+                    attachedFileContent = e.target.result || "";
+                    showAttachmentBadge(file.name);
+                };
+                reader.readAsDataURL(file);
+            } else {
+                reader.onload = (e) => {
+                    attachedFileContent = e.target.result || "";
+                    showAttachmentBadge(file.name);
+                };
+                reader.readAsText(file);
+            }
+        }
+
+        function showAttachmentBadge(name) {
+            const badge = document.getElementById("attached-file-badge");
+            document.getElementById("attached-file-name").textContent = name;
+            badge.classList.remove("hidden");
+            badge.classList.add("flex");
         }
 
         function removeAttachment() {
-            currentAttachedFile = null;
-            document.getElementById('file-input').value = "";
-            document.getElementById('attached-file-badge').classList.add('hidden');
-            document.getElementById('attached-file-badge').classList.remove('flex');
+            attachedFileName = "";
+            attachedFileContent = "";
+            document.getElementById("file-input").value = "";
+            const badge = document.getElementById("attached-file-badge");
+            badge.classList.add("hidden");
+            badge.classList.remove("flex");
         }
 
-        function usePrompt(text) {
-            document.getElementById('user-input').value = text;
-            handleSendMessage();
+        function ensureChatVisible() {
+            document.getElementById("welcome-view").classList.add("hidden");
+            document.getElementById("messages-list").classList.remove("hidden");
         }
 
-        // ENVOI MESSAGE & EXÉCUTION DYNAMIQUE GÉNÉRALISABLE
-        async function handleSendMessage(e) {
-            if (e) e.preventDefault();
-            const input = document.getElementById('user-input');
-            const text = input.value.trim();
-            if (!text && !currentAttachedFile) return;
-
-            document.getElementById('welcome-view').classList.add('hidden');
-            const messagesList = document.getElementById('messages-list');
-            messagesList.classList.remove('hidden');
-
-            const fileName = currentAttachedFile ? currentAttachedFile.name : "";
-            let fileContent = "";
-            if (currentAttachedFile) {
-                try {
-                    const isBinary = fileName.toLowerCase().endsWith('.pdf') || 
-                                     fileName.toLowerCase().endsWith('.docx') || 
-                                     fileName.toLowerCase().endsWith('.doc');
-                    if (isBinary) {
-                        const buffer = await currentAttachedFile.arrayBuffer();
-                        const bytes = new Uint8Array(buffer);
-                        let binary = '';
-                        for (let i = 0; i < bytes.byteLength; i++) {
-                            binary += String.fromCharCode(bytes[i]);
-                        }
-                        fileContent = btoa(binary);
-                    } else {
-                        fileContent = await currentAttachedFile.text();
-                    }
-                } catch(err) {
-                    fileContent = "";
-                }
-            }
-
-            // 1. Message Utilisateur
-            const userMsgHtml = `
-                <div class="flex justify-end">
-                    <div class="bg-blue-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 max-w-xl text-xs leading-relaxed shadow-sm">
-                        ${fileName ? `<div class="text-[10px] bg-blue-700/60 px-2 py-0.5 rounded mb-1 flex items-center gap-1"><i data-lucide="paperclip" class="w-3 h-3"></i> ${fileName}</div>` : ''}
-                        <div>${text || "Analyse et modélisation du cahier des charges attaché."}</div>
-                    </div>
-                </div>
-            `;
-            messagesList.insertAdjacentHTML('beforeend', userMsgHtml);
-            input.value = "";
-            scrollChat();
-            lucide.createIcons();
-
-            // 2. Carte d'exécution des 4 Agents
-            const processingId = 'proc-' + Date.now();
-            const processingHtml = `
-                <div id="${processingId}" class="bg-white border border-slate-200/90 rounded-2xl p-4 max-w-2xl text-xs space-y-3 shadow-sm">
-                    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-                        <span class="font-bold text-slate-800 flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-blue-600 animate-ping"></span>
-                            Pipeline Agentic AI — Vérification des 5 Invariants
-                        </span>
-                        <span class="text-[10px] text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full font-semibold">4 Agents</span>
-                    </div>
-                    <div class="space-y-2 text-slate-600">
-                        <div id="${processingId}-a1" class="flex items-center gap-2 text-slate-400">
-                            <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
-                            <span>Agent 1 : Extraction du Graphe Sémantique Pivot et normalisation SI...</span>
-                        </div>
-                        <div id="${processingId}-a2" class="flex items-center gap-2 text-slate-400">
-                            <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
-                            <span>Agent 2 : Instanciation du gabarit Jinja2 OMG SysML v2 sans hallucination...</span>
-                        </div>
-                        <div id="${processingId}-a3" class="flex items-center gap-2 text-slate-400">
-                            <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
-                            <span>Agent 3 : Contrôle déterministe des 5 Invariants (0.07 ms, 0 token)...</span>
-                        </div>
-                    </div>
-                </div>
-            `;
-            messagesList.insertAdjacentHTML('beforeend', processingHtml);
-            scrollChat();
-
-            // Appel Réel à l'API Backend Généralisable
-            let backendData = null;
-            let backendError = null;
-            try {
-                const headers = {'Content-Type': 'application/json'};
-                const storedUserKey = localStorage.getItem('user_gemini_api_key');
-                if (storedUserKey) {
-                    headers['X-Gemini-Api-Key'] = storedUserKey;
-                }
-                const apiRes = await fetch('/api/run-pipeline', {
-                    method: 'POST',
-                    headers: headers,
-                    body: JSON.stringify({
-                        prompt: text,
-                        attached_file_name: fileName,
-                        attached_file_content: fileContent,
-                        view_level: "component"
-                    })
-                });
-                if (apiRes.ok) {
-                    backendData = await apiRes.json();
-                } else {
-                    const errBody = await apiRes.json().catch(() => ({}));
-                    backendError = errBody.detail || `Erreur serveur (${apiRes.status})`;
-                }
-            } catch (err) {
-                backendError = "Impossible de joindre le serveur backend.";
-            }
-
-            if (backendError || !backendData || !backendData.model_key) {
-                const procEl = document.getElementById(processingId);
-                if (procEl) procEl.remove();
-                const safeErr = String(backendError || "Réponse backend invalide.")
-                    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-                const errWrap = document.createElement('div');
-                errWrap.className = "flex gap-3 items-start max-w-2xl";
-                errWrap.innerHTML = `
-                    <div class="w-7 h-7 rounded-full bg-red-600 text-white flex items-center justify-center shrink-0 font-bold text-xs shadow-sm">!</div>
-                    <div class="bg-red-50 border border-red-200 rounded-2xl p-4 flex-1 text-xs text-red-800">
-                        <p class="font-bold mb-1">Échec de l'analyse</p>
-                        <p>${safeErr}</p>
-                    </div>`;
-                messagesList.appendChild(errWrap);
-                scrollChat();
-                removeAttachment();
-                return;
-            }
-
-            await sleep(650);
-            const a1El = document.getElementById(`${processingId}-a1`);
-            if (a1El) {
-                a1El.className = "flex items-center gap-2 text-emerald-600 font-medium";
-                a1El.innerHTML = `<i data-lucide="check" class="w-3.5 h-3.5"></i> Agent 1 : Graphe Pivot extrait. 0 ambiguïté non résolue.`;
-            }
-            logOrchestrator(`A1 : Graphe sémantique extrait avec succès. Découpage modulaire appliqué.`);
-            lucide.createIcons();
-
-            await sleep(750);
-            const a2El = document.getElementById(`${processingId}-a2`);
-            if (a2El) {
-                a2El.className = "flex items-center gap-2 text-emerald-600 font-medium";
-                a2El.innerHTML = `<i data-lucide="check" class="w-3.5 h-3.5"></i> Agent 2 : Modèle SysML v2 généré avec allocations et liens satisfy.`;
-            }
-            logOrchestrator(`A2 : Code généré. Soumission formelle à l'Agent 3.`);
-            lucide.createIcons();
-
-            await sleep(700);
-            const a3El = document.getElementById(`${processingId}-a3`);
-            if (a3El) {
-                a3El.className = "flex items-center gap-2 text-emerald-600 font-medium";
-                a3El.innerHTML = `<i data-lucide="check" class="w-3.5 h-3.5"></i> Agent 3 : Les 5 Invariants Universels sont 100% Validés (0 anomalie).`;
-            }
-            logOrchestrator(`A3 : Audit réussi [INV-01 à INV-05]. Autorisation du rendu graphique.`);
-            lucide.createIcons();
-
-            // Mise à jour de la SSOT (Single Source of Truth)
-            let activeModelKey = 'powertrain';
-            if (backendData && backendData.model_key) {
-                activeModelKey = backendData.model_key;
-                CANONICAL_MODELS[activeModelKey] = {
-                    title: backendData.title,
-                    badge: backendData.badge,
-                    diagram_img: backendData.diagram_img,
-                    metier: backendData.metier,
-                    sysml_code: backendData.sysml_code,
-                    matrices: backendData.matrices,
-                    traceability: backendData.traceability
-                };
-            } else {
-                const isBattery = text.toLowerCase().includes('batterie') || text.toLowerCase().includes('charge');
-                activeModelKey = isBattery ? 'battery' : 'powertrain';
-            }
-
-            // 3. SYNCHRONISATION INSTANTANÉE DE LA SIDEBAR DROITE AVEC LE BON SCÉNARIO !
-            renderModelToSidebar(activeModelKey);
-
-            // 4. Message de Sortie avec Image Diagramme & Navigation Modulaire
-            await sleep(400);
-            const m = CANONICAL_MODELS[activeModelKey];
-            const cardId = 'card-' + Date.now();
-            const resultMsgHtml = `
-                <div class="chat-result-card bg-white border border-slate-200/90 rounded-2xl p-4 max-w-2xl text-xs space-y-3.5 shadow-sm">
-                    <div class="flex items-center justify-between">
-                        <span class="font-bold text-slate-900 flex items-center gap-1.5">
-                            <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
-                            Modèle SysML v2 Validé et Restitué
-                        </span>
-                        <span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                            Cas 1 : Conforme (« bon »)
-                        </span>
-                    </div>
-
-                    <p class="text-slate-600 leading-relaxed">
-                        Le système a validé le modèle <b>${m.title}</b>. Les 5 Invariants Universels sont respectés et les exigences sont tracées.
-                    </p>
-
-                    <!-- SÉLECTEUR DE VUE MODULAIRE (NIVEAUX DE DÉTAIL / VIEWPOINTS SANS JARGON) -->
-                    <div class="bg-slate-50 border border-slate-200 p-2 sm:p-2.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div class="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
-                            <i data-lucide="layers" class="w-3.5 h-3.5 text-blue-600"></i>
-                            <span>Granularité :</span>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-1 sm:gap-1.5" id="view-btns-${cardId}">
-                            <button type="button" onclick="switchViewpoint(this, '${cardId}', '${activeModelKey}', 'system')" class="view-btn flex-1 sm:flex-none text-center px-2 py-1 text-[10px] sm:text-[10.5px] rounded-lg font-medium bg-white text-slate-700 border border-slate-200 hover:border-blue-400 hover:text-blue-600 shadow-2xs transition cursor-pointer">
-                                Niv. 0 — Contexte
-                            </button>
-                            <button type="button" onclick="switchViewpoint(this, '${cardId}', '${activeModelKey}', 'component')" class="view-btn flex-1 sm:flex-none text-center px-2 py-1 text-[10px] sm:text-[10.5px] rounded-lg font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer">
-                                Niv. 1 — Blocs/Flux
-                            </button>
-                            <button type="button" onclick="switchViewpoint(this, '${cardId}', '${activeModelKey}', 'action')" class="view-btn flex-1 sm:flex-none text-center px-2 py-1 text-[10px] sm:text-[10.5px] rounded-lg font-medium bg-white text-slate-700 border border-slate-200 hover:border-blue-400 hover:text-blue-600 shadow-2xs transition cursor-pointer">
-                                Niv. 2 — Modes/États
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="rounded-xl border border-slate-200 overflow-hidden bg-slate-50/50">
-                        <div class="p-2.5 bg-slate-100/70 border-b border-slate-200 flex items-center justify-between">
-                            <span id="diagram-title-${cardId}" class="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
-                                <i data-lucide="image" class="w-3.5 h-3.5 text-blue-600"></i>
-                                Graphe SysML v2 : Niveau 1 (Blocs Matériels &amp; Échanges)
-                            </span>
-                            <a id="diagram-download-${cardId}" href="${m.diagram_img}" download="diagramme_sysml.png" class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-medium flex items-center gap-1 transition">
-                                <i data-lucide="download" class="w-3 h-3"></i>
-                                Télécharger PNG
-                            </a>
-                        </div>
-                        <div class="p-2 flex items-center justify-center bg-white min-h-[200px]">
-                            <img id="diagram-img-${cardId}" src="${m.diagram_img}" alt="Diagramme SysML v2" class="max-h-72 w-auto object-contain cursor-pointer hover:scale-[1.02] transition duration-200" onclick="window.open(this.src, '_blank')" />
-                        </div>
-                    </div>
-
-                    <!-- CARTOUCHES DE CONFIANCE & TRAÇABILITÉ MÉTIER (SANS JARGON) -->
-                    <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
-                        <button type="button" class="text-left bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-2.5 flex items-center gap-2 cursor-pointer hover:bg-emerald-100/70 transition" onclick="setPersonaMode('metier'); switchMetierTab('pdf');">
-                            <i data-lucide="file-check" class="w-4 h-4 text-emerald-600 shrink-0"></i>
-                            <div>
-                                <div class="font-bold text-[11px] text-emerald-900">Cohérence Validée</div>
-                                <div class="text-[10px] text-emerald-700">Tracé au PDF (Page 14 &amp; 22) →</div>
-                            </div>
-                        </button>
-                        <button type="button" class="text-left bg-amber-50/70 border border-amber-200/80 rounded-xl p-2.5 flex items-center gap-2 cursor-pointer hover:bg-amber-100/70 transition" onclick="setPersonaMode('metier'); switchMetierTab('zones');">
-                            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0"></i>
-                            <div>
-                                <div class="font-bold text-[11px] text-amber-900">Vigilance Qualité</div>
-                                <div class="text-[10px] text-amber-700">1 zone floue à trancher →</div>
-                            </div>
-                        </button>
-                    </div>
-
-                    <!-- BOUTON DE RAPPORT EXÉCUTIF PDF MULTI-DIAGRAMMES (COMPLÉMENT MÉTIER) -->
-                    <div class="pt-1">
-                        <a href="/api/export-report/${activeModelKey}" target="_blank" class="w-full py-2.5 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs flex items-center justify-center gap-2 shadow-sm transition">
-                            <i data-lucide="file-text" class="w-4 h-4 text-blue-400"></i>
-                            <span>Télécharger le Rapport PDF de Synthèse Métier (Multi-Vues + Commentaires IA)</span>
-                        </a>
-                    </div>
-
-                    <div class="text-[11px] text-slate-500 flex items-center justify-between pt-1">
-                        <span>Standard OMG SysML v2</span>
-                        <span class="text-blue-600 font-medium cursor-pointer hover:underline" onclick="setPersonaMode('expert'); switchTab('kg');">Inspecter les matrices d'ingénierie →</span>
-                    </div>
-                </div>
-            `;
-            messagesList.insertAdjacentHTML('beforeend', resultMsgHtml);
-            scrollChat();
-            lucide.createIcons();
-            removeAttachment();
-        }
-
-        // SWITCH VIEWPOINTS / GRANULARITÉ DANS LE CHAT (DYNAMIC & REACTIVE)
-        function switchViewpoint(btn, cardId, modelKey, viewLevel) {
-            // 1. Mise à jour de l'apparence des boutons du groupe
-            const container = btn.parentElement;
-            if (container) {
-                container.querySelectorAll('.view-btn').forEach(b => {
-                    b.className = "view-btn px-2.5 py-1 text-[10.5px] rounded-lg font-medium bg-white text-slate-700 border border-slate-200 hover:border-blue-400 hover:text-blue-600 shadow-2xs transition cursor-pointer";
-                });
-                btn.className = "view-btn px-2.5 py-1 text-[10.5px] rounded-lg font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer";
-            }
-
-            // 2. Récupération des éléments cibles dans cette carte spécifique
-            const imgEl = document.getElementById(`diagram-img-${cardId}`);
-            const titleEl = document.getElementById(`diagram-title-${cardId}`);
-            const downloadEl = document.getElementById(`diagram-download-${cardId}`);
-            const m = CANONICAL_MODELS[modelKey];
-
-            let newSrc = "";
-            let newTitle = "";
-
-            if (viewLevel === 'system') {
-                newSrc = (modelKey === 'battery') ? "/images/diagram_charging_system_overview.png" : "/images/diagram_system_overview.png";
-                newTitle = "Niv. 0 — Vue d'Ensemble Système (Macro-organes & Flux Principaux)";
-            } else if (viewLevel === 'action') {
-                newSrc = "/images/diagram_action_flow.png";
-                newTitle = "Niv. 2 — Modes/États (Boucle d'Asservissement & Coupure)";
-            } else { // component
-                newSrc = (m && m.diagram_img) ? m.diagram_img : ((modelKey === 'battery') ? "/images/battery_ibd_rendered.png" : "/images/sysml_ibd_official_rendered.png");
-                newTitle = "Niv. 1 — Blocs Matériels & Échanges Physiques (Interfaces Typées)";
-            }
-
-            if (imgEl) {
-                imgEl.src = newSrc;
-            }
-            if (titleEl) {
-                titleEl.innerHTML = `<i data-lucide="image" class="w-3.5 h-3.5 text-blue-600"></i> ${newTitle}`;
-            }
-            if (downloadEl) {
-                downloadEl.href = newSrc;
-            }
-            lucide.createIcons();
-        }
-
-        function scrollChat() {
-            const feed = document.getElementById('chat-feed');
+        function scrollToBottom() {
+            const feed = document.getElementById("chat-feed");
             feed.scrollTop = feed.scrollHeight;
         }
 
-        function logOrchestrator(msg) {
-            const box = document.getElementById('orchestrator-log-box');
-            if (!box) return;
-            const time = new Date().toLocaleTimeString();
-            box.innerHTML += `<br/>[${time}] ${msg}`;
-            box.scrollTop = box.scrollHeight;
-        }
-
-        function copyCode() {
-            const code = document.getElementById('sysml-code-block').textContent;
-            navigator.clipboard.writeText(code).then(() => {
-                alert("Code SysML v2 copié dans le presse-papier !");
-            });
-        }
-
-        // ==============================================================
-        // RÉINITIALISATION DE LA SIDEBAR À DROITE (ÉTAT DE VEILLE)
-        // ==============================================================
-        function resetSidebar() {
-            setPersonaMode('metier');
-            switchMetierTab('fiche');
-
-            // 1. Réinitialisation Vue Métier
-            const mTitle = document.getElementById('metier-title');
-            if (mTitle) mTitle.textContent = "Synthèse Fonctionnelle du Produit";
-
-            const mSummary = document.getElementById('metier-summary-box');
-            if (mSummary) {
-                mSummary.innerHTML = `
-                    <div class="p-6 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center space-y-2.5">
-                        <div class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-2xs">
-                            <i data-lucide="sparkles" class="w-5 h-5"></i>
-                        </div>
-                        <div class="font-bold text-slate-700 text-xs">Aucun modèle actif</div>
-                        <p class="text-[11px] text-slate-500 max-w-xs mx-auto leading-relaxed">
-                            Posez une question ou cliquez sur un exemple dans le chat pour charger la fiche produit et les blocs fonctionnels.
-                        </p>
-                    </div>
-                `;
-            }
-
-            const mPdf = document.getElementById('metier-pdf-box');
-            if (mPdf) {
-                mPdf.innerHTML = `
-                    <div class="p-6 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center text-slate-400 text-xs">
-                        Aucune référence document disponible.<br/>Téléversez un PDF ou lancez une analyse.
-                    </div>
-                `;
-            }
-
-            const mAlerts = document.getElementById('metier-alertes-box');
-            if (mAlerts) {
-                mAlerts.innerHTML = `
-                    <div class="p-6 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center text-slate-400 text-xs">
-                        Aucune alerte ni zone floue détectée pour le moment.
-                    </div>
-                `;
-            }
-
-            const mAlertCount = document.getElementById('metier-alert-count');
-            if (mAlertCount) mAlertCount.textContent = "0 alerte";
-
-            // 2. Réinitialisation Vue Expert
-            const codeBlock = document.getElementById('sysml-code-block');
-            if (codeBlock) codeBlock.textContent = "// En attente d'une requête utilisateur...\n// Le modèle SysML v2 généré apparaîtra ici.";
-
-            const kgTitle = document.getElementById('kg-scenario-title');
-            if (kgTitle) kgTitle.textContent = "Revue de Cohérence Métier";
-
-            const kgBadge = document.getElementById('kg-scenario-badge');
-            if (kgBadge) kgBadge.textContent = "En attente";
-
-            const kgContainer = document.getElementById('kg-dynamic-container');
-            if (kgContainer) {
-                kgContainer.innerHTML = `
-                    <div class="p-6 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center space-y-2">
-                        <div class="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                            <i data-lucide="network" class="w-5 h-5"></i>
-                        </div>
-                        <div class="font-bold text-slate-700 text-xs">Revue non initialisée</div>
-                        <p class="text-[11px] text-slate-500 max-w-xs mx-auto leading-relaxed">
-                            Les affirmations métier et les règles de cohérence physique s'afficheront après l'analyse d'un scénario.
-                        </p>
-                    </div>
-                `;
-            }
-
-            const traceBox = document.getElementById('audit-traceability-box');
-            if (traceBox) traceBox.innerHTML = "<div class='text-slate-400 italic text-center py-4'>Aucune exigence tracée.</div>";
-
-            const orchBox = document.getElementById('orchestrator-log-box');
-            if (orchBox) orchBox.innerHTML = `[${new Date().toLocaleTimeString()}] [Système] Prêt. En attente d'une instruction utilisateur.`;
-
+        function appendUserMessage(text, fileName) {
+            ensureChatVisible();
+            const list = document.getElementById("messages-list");
+            const fileBadge = fileName
+                ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-700/60 text-white text-[11px] font-medium"><i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>${escapeHtml(fileName)}</span></div>`
+                : "";
+            const div = document.createElement("div");
+            div.className = "flex justify-end";
+            div.innerHTML = `
+                <div class="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-sm bg-blue-600 text-white px-4 py-2.5 text-xs sm:text-sm shadow-sm">
+                    <p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(text || "Analyse ce document.")}</p>
+                    ${fileBadge}
+                </div>`;
+            list.appendChild(div);
             lucide.createIcons();
+            scrollToBottom();
         }
 
-        function resetConversation() {
-            document.getElementById('messages-list').innerHTML = "";
-            document.getElementById('messages-list').classList.add('hidden');
-            document.getElementById('welcome-view').classList.remove('hidden');
-            document.getElementById('user-input').value = "";
-            removeAttachment();
-            resetSidebar();
+        function appendLoadingBubble() {
+            ensureChatVisible();
+            const list = document.getElementById("messages-list");
+            const div = document.createElement("div");
+            div.id = "loading-bubble";
+            div.className = "flex justify-start";
+            div.innerHTML = `
+                <div class="rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-4 py-2.5 text-xs text-slate-500 shadow-sm flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+                    <span>Les agents analysent votre demande…</span>
+                </div>`;
+            list.appendChild(div);
+            scrollToBottom();
         }
 
-        function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+        function removeLoadingBubble() {
+            document.getElementById("loading-bubble")?.remove();
+        }
 
-        // GESTION DU TIROIR MOBILE (DRAWER)
-        function toggleMobileSidebar() {
-            const sidebar = document.getElementById('right-sidebar');
-            const backdrop = document.getElementById('mobile-sidebar-backdrop');
-            if (!sidebar || !backdrop) return;
-            const isOpen = !sidebar.classList.contains('translate-x-full');
-            if (isOpen) {
-                sidebar.classList.add('translate-x-full');
-                backdrop.classList.add('hidden');
-            } else {
-                sidebar.classList.remove('translate-x-full');
-                backdrop.classList.remove('hidden');
+        function appendAssistantMessage(data) {
+            ensureChatVisible();
+            const list = document.getElementById("messages-list");
+            const clarifyBadge = data.waiting_for_user
+                ? `<div class="mb-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold"><i data-lucide="help-circle" class="w-3 h-3"></i>Clarification demandée</div>`
+                : "";
+            const pdfCard = data.pdf_url
+                ? `<div class="mt-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                                <i data-lucide="file-down" class="w-4 h-4"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(data.pdf_filename)}</p>
+                                <p class="text-[10px] text-slate-500">Rapport SysML v2 (multi-vues)${data.input1_version ? ` • v${escapeHtml(data.input1_version)}` : ""}</p>
+                            </div>
+                        </div>
+                        <a href="${escapeHtml(data.pdf_url)}" target="_blank" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold shrink-0 transition">
+                            Ouvrir PDF
+                        </a>
+                   </div>`
+                : "";
+
+            const div = document.createElement("div");
+            div.className = "flex justify-start";
+            div.innerHTML = `
+                <div class="max-w-[90%] sm:max-w-[82%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-4 py-3 text-xs sm:text-sm text-slate-800 shadow-sm">
+                    ${clarifyBadge}
+                    <div class="whitespace-pre-wrap leading-relaxed">${escapeHtml(data.reply_text)}</div>
+                    ${pdfCard}
+                </div>`;
+            list.appendChild(div);
+            lucide.createIcons();
+            scrollToBottom();
+        }
+
+        function updateSidebar(data) {
+            const badge = document.getElementById("session-version-badge");
+            const status = document.getElementById("session-status-text");
+            if (data.input1_version) {
+                badge.textContent = `Input1 v${data.input1_version}`;
+                badge.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700";
+            }
+            status.textContent = data.waiting_for_user
+                ? "En attente de votre réponse de clarification dans le chat."
+                : (data.pdf_filename ? "Modèle et rapport PDF générés." : "Session active.");
+
+            const traceList = document.getElementById("tool-trace-list");
+            const items = data.tool_trace || [];
+            if (items.length > 0) {
+                traceList.innerHTML = items.map(t =>
+                    `<li class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+                        <span class="font-mono text-[11px] text-slate-700">${escapeHtml(t.tool)}</span>
+                        <span class="text-[10px] text-blue-600 font-semibold">étape ${t.step}</span>
+                    </li>`
+                ).join("");
             }
         }
 
-        // Gestion de la clé API Gemini dans la sidebar droite
+        async function handleSendMessage(event) {
+            event.preventDefault();
+            if (isSending) return;
+            const input = document.getElementById("user-input");
+            const text = input.value.trim();
+            if (!text && !attachedFileContent) return;
+
+            const fileNameToSend = attachedFileName;
+            const fileContentToSend = attachedFileContent;
+            input.value = "";
+            removeAttachment();
+
+            appendUserMessage(text, fileNameToSend);
+            appendLoadingBubble();
+            isSending = true;
+            document.getElementById("btn-send").disabled = true;
+
+            try {
+                const res = await fetch("/api/chat", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({
+                        session_id: sessionId,
+                        message: text,
+                        attached_file_name: fileNameToSend,
+                        attached_file_content: fileContentToSend
+                    })
+                });
+                const data = await res.json();
+                removeLoadingBubble();
+                if (!res.ok) throw new Error(data.detail || "Erreur serveur");
+                sessionId = data.session_id;
+                appendAssistantMessage(data);
+                updateSidebar(data);
+            } catch (err) {
+                removeLoadingBubble();
+                appendAssistantMessage({reply_text: `Erreur : ${err.message}`, waiting_for_user: false});
+            } finally {
+                isSending = false;
+                document.getElementById("btn-send").disabled = false;
+            }
+        }
+
+        async function resetConversation() {
+            if (sessionId) {
+                await fetch("/api/chat/reset", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({session_id: sessionId})
+                }).catch(() => {});
+            }
+            sessionId = null;
+            removeAttachment();
+            document.getElementById("messages-list").innerHTML = "";
+            document.getElementById("messages-list").classList.add("hidden");
+            document.getElementById("welcome-view").classList.remove("hidden");
+            document.getElementById("session-version-badge").textContent = "Aucune";
+            document.getElementById("session-version-badge").className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 text-slate-600";
+            document.getElementById("session-status-text").textContent = "En attente d'un cahier des charges (PDF ou message).";
+            document.getElementById("tool-trace-list").innerHTML = '<li class="text-slate-400 italic">Aucun outil exécuté pour l\'instant.</li>';
+        }
+
+        function toggleMobileSidebar() {
+            const sidebar = document.getElementById("right-sidebar");
+            const backdrop = document.getElementById("mobile-sidebar-backdrop");
+            if (!sidebar || !backdrop) return;
+            const isOpen = !sidebar.classList.contains("translate-x-full");
+            sidebar.classList.toggle("translate-x-full", isOpen);
+            backdrop.classList.toggle("hidden", isOpen);
+        }
+
         function toggleGeminiKeyPanel() {
-            const panel = document.getElementById('gemini-key-panel');
-            if (panel) panel.classList.toggle('hidden');
+            document.getElementById("gemini-key-panel")?.classList.toggle("hidden");
         }
 
         async function refreshGeminiKeyStatus() {
-            const badge = document.getElementById('gemini-key-status-badge');
+            const badge = document.getElementById("gemini-key-status-badge");
             if (!badge) return;
-            const userKey = localStorage.getItem('user_gemini_api_key');
-            if (userKey) {
-                const masked = userKey.length >= 10 ? `${userKey.slice(0, 4)}…${userKey.slice(-4)}` : '***';
-                badge.textContent = `Personnalisée (${masked})`;
-                badge.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700 border border-blue-200";
-                return;
-            }
             try {
-                const res = await fetch('/api/config/gemini-key/status');
+                const res = await fetch("/api/config/gemini-key/status");
                 const data = await res.json();
                 if (data.configured) {
-                    badge.textContent = `Par défaut (${data.masked})`;
+                    badge.textContent = `Active (${data.masked})`;
                     badge.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 border border-emerald-200";
                 } else {
                     badge.textContent = "Non configurée";
                     badge.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200";
                 }
-            } catch (e) {
+            } catch {
                 badge.textContent = "Hors ligne";
                 badge.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700";
             }
         }
 
         async function saveGeminiApiKey() {
-            const input = document.getElementById('gemini-key-input');
-            const btn = document.getElementById('gemini-key-save-btn');
-            const fb = document.getElementById('gemini-key-feedback');
-            const apiKey = (input?.value || '').trim();
-            if (!apiKey) {
-                localStorage.removeItem('user_gemini_api_key');
-                fb.textContent = "Clé personnalisée supprimée. Utilisation de la clé par défaut.";
-                fb.className = "text-[11px] text-amber-600 font-medium";
-                fb.classList.remove('hidden');
-                await refreshGeminiKeyStatus();
-                setTimeout(() => {
-                    document.getElementById('gemini-key-panel')?.classList.add('hidden');
-                }, 1400);
-                return;
-            }
+            const input = document.getElementById("gemini-key-input");
+            const btn = document.getElementById("gemini-key-save-btn");
+            const fb = document.getElementById("gemini-key-feedback");
+            const apiKey = (input?.value || "").trim();
+            if (!apiKey) return;
             btn.disabled = true;
             btn.textContent = "Vérif…";
-            fb.classList.add('hidden');
+            fb.classList.add("hidden");
             try {
-                const res = await fetch('/api/config/gemini-key', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
+                const res = await fetch("/api/config/gemini-key", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({api_key: apiKey})
                 });
-                const rawText = await res.text();
-                let data = {};
-                try {
-                    data = JSON.parse(rawText);
-                } catch (_) {
-                    throw new Error(`Erreur serveur (${res.status}) : ${rawText.slice(0, 120)}`);
-                }
+                const data = await res.json();
                 if (!res.ok) throw new Error(data.detail || "Clé invalide");
-                localStorage.setItem('user_gemini_api_key', apiKey);
-                fb.textContent = `Clé enregistrée dans votre navigateur (${data.active_model || 'Gemini'})`;
+                fb.textContent = `Clé enregistrée (${data.active_model || "Gemini"})`;
                 fb.className = "text-[11px] text-emerald-600 font-medium";
-                fb.classList.remove('hidden');
+                fb.classList.remove("hidden");
                 input.value = "";
                 await refreshGeminiKeyStatus();
-                setTimeout(() => {
-                    document.getElementById('gemini-key-panel')?.classList.add('hidden');
-                }, 1400);
+                setTimeout(() => document.getElementById("gemini-key-panel")?.classList.add("hidden"), 1200);
             } catch (err) {
-                fb.textContent = `${err.message}`;
+                fb.textContent = err.message;
                 fb.className = "text-[11px] text-red-600";
-                fb.classList.remove('hidden');
+                fb.classList.remove("hidden");
             } finally {
                 btn.disabled = false;
-                btn.textContent = "Enregistrer";
+                btn.textContent = "Enregistrer la clé";
             }
         }
 
-        // Initialisation au chargement
-        window.addEventListener('DOMContentLoaded', () => {
-            resetSidebar();
-            refreshGeminiKeyStatus();
-        });
+        window.addEventListener("DOMContentLoaded", refreshGeminiKeyStatus);
     </script>
-    <!-- TOAST NOTIFICATION CONTAINER -->
-    <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none"></div>
 </body>
 </html>

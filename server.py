@@ -32,12 +32,14 @@ GENERATED_DIR = "/tmp/sysmeasy_generated" if _IS_VERCEL else os.path.join(BASE_D
 os.makedirs(GENERATED_DIR, exist_ok=True)
 
 from report_generator import generate_dynamic_pdf_report, generate_executive_pdf_report
+from sysmeasy.contracts.agent_session import AgentSession
 from sysmeasy.contracts.llm_provider import _load_dotenv, set_gemini_api_key
 from sysmeasy.elicitation.nl_parser import is_structured_cdc
 from sysmeasy.livrable2_pipeline import run_livrable2_pipeline
 from sysmeasy.methodology import render_selected_diagrams, select_diagrams
 
 DYNAMIC_REPORTS: dict[str, dict] = {}
+AGENT_SESSIONS: dict[str, AgentSession] = {}
 
 
 app = FastAPI(
@@ -528,6 +530,85 @@ async def verify_input1_endpoint(req: Input1VerifyRequest):
             "autonomy_min": result.autonomy_min,
         },
     })
+
+
+class ChatRequest(BaseModel):
+    session_id: str | None = None
+    message: str = ""
+    attached_file_name: str = ""
+    attached_file_content: str = ""
+
+
+class ChatResetRequest(BaseModel):
+    session_id: str | None = None
+
+
+def _extract_attached_text(file_name: str, file_content: str) -> str:
+    if not file_content:
+        return ""
+    if file_name.lower().endswith(".pdf"):
+        try:
+            raw = file_content.split(",", 1)[-1] if "," in file_content else file_content
+            pdf_bytes = base64.b64decode(raw)
+            spans = extract_pdf_spans(pdf_bytes)
+            return "\n".join(s.text for s in spans if s.text.strip())
+        except Exception:
+            return file_content
+    return file_content
+
+
+@app.post("/api/chat")
+async def agentic_chat(req: ChatRequest):
+    """Unified agentic chat endpoint supporting PDF attachments, clarifications, and dynamic PDF generation."""
+    attached_text = _extract_attached_text(req.attached_file_name, req.attached_file_content)
+    if not req.message.strip() and not attached_text.strip():
+        raise HTTPException(status_code=400, detail="Veuillez saisir un message ou joindre un PDF.")
+
+    sid = (req.session_id or "").strip() or None
+    if sid and sid in AGENT_SESSIONS:
+        session = AGENT_SESSIONS[sid]
+    else:
+        session = AgentSession(output_dir=GENERATED_DIR, session_id=sid)
+        AGENT_SESSIONS[session.session_id] = session
+
+    try:
+        reply = session.handle_message(
+            req.message or "Analyse ce cahier des charges.",
+            attached_text=attached_text,
+            doc_name=req.attached_file_name,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erreur agentique : {exc}") from exc
+
+    return JSONResponse(
+        {
+            "session_id": reply.session_id,
+            "reply_text": reply.reply_text,
+            "waiting_for_user": reply.waiting_for_user,
+            "pdf_filename": reply.pdf_filename,
+            "pdf_url": reply.pdf_url,
+            "input1_version": reply.input1_version,
+            "tool_trace": reply.tool_trace,
+        }
+    )
+
+
+@app.get("/api/chat/pdf/{filename}")
+async def get_chat_pdf(filename: str):
+    """Serve a PDF report generated during an agentic chat session."""
+    safe_name = os.path.basename(filename)
+    pdf_path = os.path.join(GENERATED_DIR, safe_name)
+    if not os.path.isfile(pdf_path):
+        raise HTTPException(status_code=404, detail="PDF introuvable.")
+    return FileResponse(pdf_path, media_type="application/pdf", filename=safe_name)
+
+
+@app.post("/api/chat/reset")
+async def reset_chat_session(req: ChatResetRequest):
+    """Reset an active chat session."""
+    if req.session_id and req.session_id in AGENT_SESSIONS:
+        del AGENT_SESSIONS[req.session_id]
+    return JSONResponse({"ok": True})
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
