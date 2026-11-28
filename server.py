@@ -481,11 +481,22 @@ async def verify_input1_endpoint(req: Input1VerifyRequest):
     
     # Also evaluate formal oracle using request parameters to ensure they are actively used
     formal_verdict = None
+    physics_report = None
     try:
         from sysmeasy.verification.formal_oracle import evaluate_formal_oracle
+        from sysmeasy.verification.physics_calculator import evaluate_system_budgets
         formal_verdict = evaluate_formal_oracle(
             req.sealed_input1,
             result.sysml_code,
+            bus_voltage_v=req.bus_voltage_v,
+            battery_capacity_ah=req.battery_capacity_ah,
+            dod=req.dod,
+            max_mass_kg=req.max_mass_kg,
+            min_autonomy_min=req.min_autonomy_min,
+        )
+        content = req.sealed_input1.get("content", req.sealed_input1)
+        physics_report = evaluate_system_budgets(
+            content.get("components", []),
             bus_voltage_v=req.bus_voltage_v,
             battery_capacity_ah=req.battery_capacity_ah,
             dod=req.dod,
@@ -506,12 +517,12 @@ async def verify_input1_endpoint(req: Input1VerifyRequest):
         "ambiguities": result.ambiguities,
         "ebom": result.ebom,
         "physics": {
-            "total_mass_kg": formal_verdict.total_mass_kg if formal_verdict else result.total_mass_kg,
-            "total_power_w": formal_verdict.total_power_w if formal_verdict else result.total_power_w,
-            "autonomy_min": formal_verdict.autonomy_min if formal_verdict else result.autonomy_min,
+            "total_mass_kg": physics_report.total_mass_kg if physics_report else result.total_mass_kg,
+            "total_power_w": physics_report.total_power_w if physics_report else result.total_power_w,
+            "autonomy_min": physics_report.autonomy_min if physics_report else result.autonomy_min,
             "status": formal_verdict.verdict if formal_verdict else ("OK" if result.passed else "WARN"),
             "matrix_results": formal_verdict.matrix_results if formal_verdict else {},
-            "violations": formal_verdict.violations if formal_verdict else [],
+            "violations": list(formal_verdict.violations) if formal_verdict else [],
         },
     })
 
