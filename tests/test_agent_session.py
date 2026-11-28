@@ -22,8 +22,16 @@ def test_session_clarification_then_dynamic_update_and_pdf(tmp_path):
     requirement def REQ_01 {
         doc /* Autonomie minimale 30 min */
     }
+    part def Batterie {
+        attribute mass_kg : Real = 1.2;
+    }
+    part def Moteur {
+        attribute mass_kg : Real = 0.8;
+    }
     part def Drone {
-        satisfy REQ_01 by Drone;
+        part bat : Batterie;
+        part mot : Moteur;
+        satisfy 'REQ-01' by Drone;
     }
 }"""
 
@@ -112,3 +120,47 @@ def test_session_rejects_more_than_4_diagrams(tmp_path):
     )
     assert bad["ok"] is False
     assert "2 et 4" in bad["error"]
+
+
+def test_session_syncs_physics_and_rejects_empty_stm(tmp_path):
+    session = AgentSession(output_dir=str(tmp_path), session_id="sync1", client=_FakeGeminiClient([]))
+    session._tool_save_input1(
+        "FillCapMachine",
+        "Machine de remplissage.",
+        [{"id": "REQ-01", "text": "Masse <= 400 kg"}],
+        [{"name": "UniteRemplissage", "description": "Doseur"}],
+    )
+    sysml_no_stm = """package 'FillCapMachine' {
+    private import ScalarValues::*;
+    part def UniteRemplissage {
+        attribute mass : Real = 150.0 [kg];
+        attribute power : Real = 1200.0 [W];
+    }
+    part def StationBouchage {
+        attribute mass : Real = 225.0 [kg];
+        attribute power : Real = 1650.0 [W];
+    }
+}"""
+    chk = session._tool_check_sysml(sysml_no_stm)
+    assert chk["parsed_summary"]["part_defs_count"] == 2
+    assert chk["parsed_summary"]["states_count"] == 0
+
+    phys = session._tool_compute_physics(
+        [
+            {"name": "UniteRemplissage", "mass_kg": 150.0, "power_w": 1200.0},
+            {"name": "StationBouchage", "mass_kg": 225.0, "power_w": 1650.0},
+        ]
+    )
+    assert phys["total_mass_kg"] == 375.0
+    assert phys["total_power_w"] == 2850.0
+    assert len(session.last_physics["components"]) == 2
+
+    res_bad_stm = session._tool_generate_pdf_report(
+        "MagicGrid",
+        [
+            {"type": "context_bdd", "title": "Contexte", "comment": "Vue 0"},
+            {"type": "stm", "title": "Modes", "comment": "États"},
+        ],
+    )
+    assert res_bad_stm["ok"] is False
+    assert "state def" in res_bad_stm["error"]

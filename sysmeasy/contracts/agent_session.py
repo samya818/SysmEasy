@@ -14,7 +14,7 @@ from sysmeasy.contracts.agent_loop import AgentLoopResult, run_agent_loop
 from sysmeasy.contracts.gemini_tools_client import GeminiToolsClient
 from sysmeasy.contracts.input1_v3 import Component, Input1, Requirement
 from sysmeasy.livrable2_pipeline import Livrable2Result
-from sysmeasy.methodology.diagram_renderer import render_selected_diagrams
+from sysmeasy.methodology.diagram_renderer import parse_sysml_code, render_selected_diagrams
 from sysmeasy.methodology.diagram_selector import DiagramPlan, DiagramSpec, VALID_DIAGRAM_TYPES
 from sysmeasy.validation.antlr_compiler import check_sysml_syntax
 
@@ -24,16 +24,23 @@ Tu pilotes la modélisation à l'aide de tes outils, sans jamais rien inventer n
 1. **Analyser le besoin** (texte ou cahier des charges PDF joint).
 2. **Clarifier si nécessaire** : si des informations critiques manquent ou sont ambiguës (ex: tension, autonomie, masse max, modes de fonctionnement), appelle `ask_user` pour poser tes questions directement dans le chat et attends la réponse de l'utilisateur.
 3. **Structurer `Input1`** : appelle `save_input1` avec `project_name`, `description` (texte libre), `requirements` (`id`: `REQ-01`, `REQ-02`..., `text`), et `components` (`name`, `description`). Lors d'une modification demandée par l'utilisateur, mets à jour `Input1` en appelant de nouveau `save_input1` (la version s'incrémente automatiquement).
-4. **Générer et vérifier le SysML v2** : écris un modèle SysML v2 propre (`package '...'`, `port def`, `part def`, `requirement def`, `satisfy <REQ-XX> by ...;`, `connect ...;`, `state def ...` si modes) et appelle `check_sysml`. S'il y a des erreurs syntaxiques ou des `REQ-XX` manquants, corrige et rappelle `check_sysml`.
-5. **Calculs physiques (si grandeurs chiffrées)** : appelle `compute_physics` pour calculer masse totale, puissance totale et autonomie.
-6. **Générer le rapport PDF** : appelle `generate_pdf_report` en choisissant **2 à 4 diagrammes** selon la méthodologie PBSE/MBSE :
+4. **Générer et vérifier le SysML v2** : écris un modèle SysML v2 propre et conforme à cette syntaxe exacte (car le générateur de diagrammes lit directement ce code) :
+   - `package 'NomProjet' { private import ScalarValues::*; ... }`
+   - `port def PowerPort;` / `port def SignalPort;`
+   - `part def NomBloc { attribute mass_kg : Real = 120.0; attribute power_w : Real = 850.0; out port p_out : PowerPort; }`
+   - `part def SystemContext { part bloc1 : NomBloc; part bloc2 : AutreBloc; connect bloc1.p_out to bloc2.p_in; }` (avec `:` obligatoire)
+   - `requirement def 'REQ-01' { doc /* texte */ }` et `satisfy 'REQ-01' by SystemContext;`
+   - Si des modes/états existent, déclare un bloc `state def Modes { state Veille; state Marche; transition t1 first Veille accept start_cmd then Marche; }`
+   Appelle `check_sysml` et vérifie les compteurs `parsed_summary` renvoyés (`part_defs_count`, `requirement_defs_count`, `states_count`, `connections_count`). S'il y a des erreurs ou des compteurs à 0, corrige et rappelle `check_sysml`.
+5. **Calculs physiques (si grandeurs chiffrées)** : appelle `compute_physics` avec les mêmes `mass_kg` et `power_w` que dans le SysML v2.
+6. **Générer le rapport PDF** : appelle `generate_pdf_report` en choisissant **2 à 4 diagrammes** cohérents avec `parsed_summary` selon la méthodologie PBSE/MBSE :
    - **Cas A (électromécanique / énergie / multi-composants)** : 3 vues (`context_bdd`, `ibd`, `par` ou `act`) — 4 max si `stm` et `par` sont tous deux critiques.
-   - **Cas B (modes / états / boucle d'asservissement)** : 3 vues (`context_bdd` ou `uc`, `ibd`, `stm`).
+   - **Cas B (modes / états / boucle d'asservissement)** : 3 vues (`context_bdd` ou `uc`, `ibd`, `stm` — exige un bloc `state def` dans `sysml_code`).
    - **Cas C (connectivité / interfaces / contraintes produit)** : 3 vues (`uc` ou `context_bdd`, `ibd`, `stm` ou `act`).
    - **Cas D (demande simple / partielle sans comportement dynamique)** : 2 vues (`context_bdd`, `ibd`).
    Ne mets jamais de diagramme redondant et ne dépasse jamais 4 diagrammes.
 
-Réponds en français clair et concis. N'affiche jamais de code brut massif si un PDF vient d'être généré : résume l'architecture, les points vérifiés et indique que le rapport PDF est joint."""
+Réponds en français clair et concis en ne citant que les valeurs et éléments réellement présents dans `sysml_code` et `compute_physics`."""
 
 TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
@@ -210,6 +217,7 @@ class AgentSession:
 
     def _tool_check_sysml(self, sysml_code: str) -> dict[str, Any]:
         syntax_ok, syntax_errors = check_sysml_syntax(sysml_code)
+        parsed = parse_sysml_code(sysml_code)
         missing: list[str] = []
         recall = 100.0
         if self.input1 is not None:
@@ -226,14 +234,31 @@ class AgentSession:
             "syntax_errors": syntax_errors,
             "satisfy_recall_pct": recall,
             "missing_req_ids": missing,
+            "parsed_summary": {
+                "part_defs_count": len(parsed.parts),
+                "part_names": [p["name"] for p in parsed.parts],
+                "requirement_defs_count": len(parsed.requirements),
+                "states_count": len(parsed.states),
+                "transitions_count": len(parsed.transitions),
+                "connections_count": len(parsed.connections),
+            },
         }
 
     def _tool_compute_physics(self, components: list[dict[str, Any]], battery_wh: float | None = None) -> dict[str, Any]:
         total_mass = round(sum(float(c.get("mass_kg") or 0.0) for c in components), 3)
         total_power = round(sum(float(c.get("power_w") or 0.0) for c in components), 2)
         autonomy_min = round((float(battery_wh) / total_power) * 60.0, 1) if (battery_wh and total_power > 0) else None
-        self.last_physics = {"total_mass_kg": total_mass, "total_power_w": total_power, "autonomy_min": autonomy_min}
-        return self.last_physics
+        self.last_physics = {
+            "total_mass_kg": total_mass,
+            "total_power_w": total_power,
+            "autonomy_min": autonomy_min,
+            "components": list(components),
+        }
+        return {
+            "total_mass_kg": total_mass,
+            "total_power_w": total_power,
+            "autonomy_min": autonomy_min,
+        }
 
     def _tool_generate_pdf_report(self, methodology: str, diagrams: list[dict[str, Any]]) -> dict[str, Any]:
         if self.input1 is None:
@@ -243,11 +268,22 @@ class AgentSession:
         if not (2 <= len(diagrams) <= 4):
             return {"ok": False, "error": f"Le rapport doit contenir entre 2 et 4 diagrammes (reçu: {len(diagrams)})."}
 
+        parsed = parse_sysml_code(self.sysml_code)
         specs: list[DiagramSpec] = []
         for d in diagrams:
             dtype = str(d.get("type", "ibd"))
             if dtype not in VALID_DIAGRAM_TYPES:
                 return {"ok": False, "error": f"Type de diagramme invalide: {dtype}"}
+            if dtype == "stm" and len(parsed.states) < 2:
+                return {
+                    "ok": False,
+                    "error": "Diagramme 'stm' demandé, mais sysml_code ne contient pas de bloc 'state def' avec >= 2 états. Ajoutez-le via check_sysml avant de générer le PDF.",
+                }
+            if dtype == "ibd" and len(parsed.parts) < 2:
+                return {
+                    "ok": False,
+                    "error": "Diagramme 'ibd' demandé, mais sysml_code contient moins de 2 'part def'. Complétez via check_sysml.",
+                }
             specs.append(
                 DiagramSpec(
                     type=dtype,
@@ -261,7 +297,20 @@ class AgentSession:
 
         plan = DiagramPlan(methodology=methodology or "MagicGrid", diagrams=specs)
         reqs = [{"id": r.id, "text": r.text} for r in self.input1.requirements]
-        comps = [{"name": c.name, "description": c.description, "mass_kg": 0.0, "power_w": 0.0, "ports": []} for c in self.input1.components]
+        phys_by_name = {
+            str(pc.get("name", "")).strip().lower(): pc
+            for pc in self.last_physics.get("components", [])
+        }
+        comps = []
+        for c in self.input1.components:
+            pc = phys_by_name.get(c.name.strip().lower(), {})
+            comps.append({
+                "name": c.name,
+                "description": c.description,
+                "mass_kg": float(pc.get("mass_kg") or 0.0),
+                "power_w": float(pc.get("power_w") or 0.0),
+                "ports": [],
+            })
 
         l2 = Livrable2Result(
             project_name=self.input1.project_name,

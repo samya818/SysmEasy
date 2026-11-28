@@ -212,6 +212,8 @@ def generate_dynamic_pdf_report(canonical: dict, output_path: str, doc_name: str
         ("par", "Diagramme paramétrique (PAR)"),
     ]
     produced_types = {str(d.get("type", "")).lower() for d in diagrams}
+    if "context_bdd" in produced_types:
+        produced_types.add("bdd")
     cov_rows = [[
         Paragraph("<b>Type</b>", st["bold"]),
         Paragraph("<b>Vue</b>", st["bold"]),
@@ -237,13 +239,12 @@ def generate_dynamic_pdf_report(canonical: dict, output_path: str, doc_name: str
     ]))
     story.append(cov_tbl)
     story.append(Spacer(1, 8))
-    n_absent = sum(1 for vt, _ in all_views if vt not in produced_types)
-    if n_absent > 0:
-        story.append(Paragraph(
-            f"{n_absent} vue(s) non produite(s) dans ce rapport. Ces vues peuvent etre generees "
-            "si les donnees correspondantes sont presentes dans le cahier des charges.",
-            st["warn"]
-        ))
+    n_present = sum(1 for vt, _ in all_views if vt in produced_types)
+    story.append(Paragraph(
+        f"Sélection PBSE/MBSE : {n_present} vue(s) produite(s) sur {len(all_views)} possibles "
+        "(2 à 4 vues ciblées sont sélectionnées selon le profil du système).",
+        st["note"]
+    ))
 
     doc.build(story)
     return output_path
