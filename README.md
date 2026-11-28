@@ -20,9 +20,6 @@ SysmEasy transforms a structured natural-language specification (INPUT 1) into a
 7. **A6b** — Cognitive review (ISO 29148 conformance via LLM)
 8. **A7** — Orchestrator and audit chain (RFC 8785 / JCS)
 
-Decision records (DEC-01, DEC-02) and all intermediate outputs are sealed with JCS-canonical SHA-256 hashes, forming a linear Merkle audit chain.
-
----
 
 ## Repository layout
 
