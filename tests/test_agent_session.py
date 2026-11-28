@@ -122,6 +122,33 @@ def test_session_rejects_more_than_4_diagrams(tmp_path):
     assert "2 et 4" in bad["error"]
 
 
+def test_check_sysml_does_not_flag_part_def_as_missing_colon(tmp_path):
+    session = AgentSession(output_dir=str(tmp_path), session_id="part-def", client=_FakeGeminiClient([]))
+    valid_sysml = """package 'VisionSort-X1' {
+    part def InfeedConveyor {
+        attribute power_w : Real = 100.0;
+    }
+    part def VisionUnit {
+        attribute power_w : Real = 200.0;
+    }
+    part def SystemContext {
+        part infeed : InfeedConveyor;
+    }
+}"""
+
+    valid_result = session._tool_check_sysml(valid_sysml)
+    assert valid_result["syntax_ok"] is True
+    assert valid_result["syntax_errors"] == []
+
+    invalid_sysml = valid_sysml.replace(
+        "part infeed : InfeedConveyor;",
+        "part infeed InfeedConveyor;",
+    )
+    invalid_result = session._tool_check_sysml(invalid_sysml)
+    assert invalid_result["syntax_ok"] is False
+    assert any("manque ':'" in error for error in invalid_result["syntax_errors"])
+
+
 def test_session_syncs_physics_and_rejects_empty_stm(tmp_path):
     session = AgentSession(output_dir=str(tmp_path), session_id="sync1", client=_FakeGeminiClient([]))
     session._tool_save_input1(

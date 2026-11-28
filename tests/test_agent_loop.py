@@ -80,3 +80,28 @@ def test_agent_loop_respects_max_steps():
     )
     assert res.steps_used == 2
     assert "Limite d'étapes" in res.final_text
+
+
+def test_agent_loop_reports_sysml_errors_when_max_steps_is_reached():
+    loop_resp = AgentTurnResponse(
+        text="",
+        tool_calls=[ToolCall(name="check_sysml", args={"sysml_code": "invalid"})],
+        raw_parts=[{"functionCall": {"name": "check_sysml", "args": {"sysml_code": "invalid"}}}],
+    )
+    client = _FakeClient([loop_resp, loop_resp])
+    res = run_agent_loop(
+        client=client,
+        system_prompt="Assistant",
+        contents=[{"role": "user", "parts": [{"text": "Crée un modèle"}]}],
+        tools=[{"name": "check_sysml"}],
+        tool_handlers={
+            "check_sysml": lambda sysml_code: {
+                "syntax_ok": False,
+                "syntax_errors": ["Line 1: Missing root 'package' declaration"],
+            }
+        },
+        max_steps=2,
+    )
+
+    assert "Limite d'étapes" in res.final_text
+    assert "Line 1: Missing root 'package' declaration" in res.final_text

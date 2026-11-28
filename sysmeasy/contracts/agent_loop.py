@@ -102,9 +102,39 @@ def run_agent_loop(
             )
 
     return AgentLoopResult(
-        final_text="Limite d'étapes atteinte sans réponse finale.",
+        final_text=_limit_message(trace),
         contents=history,
         waiting_for_user=False,
         steps_used=max_steps,
         tool_trace=trace,
     )
+
+
+def _limit_message(trace: list[dict[str, Any]]) -> str:
+    message = "Limite d'étapes atteinte sans réponse finale."
+    for entry in reversed(trace):
+        result = entry.get("result")
+        if not isinstance(result, dict):
+            continue
+
+        errors = result.get("syntax_errors")
+        if isinstance(errors, list) and errors:
+            details = "; ".join(str(error)[:240] for error in errors[:3])
+            return f"{message} Dernières erreurs SysML : {details}"
+
+        error = result.get("error")
+        if error:
+            return f"{message} Dernière erreur outil ({entry.get('tool', 'inconnu')}) : {str(error)[:500]}"
+
+        if entry.get("tool") == "check_sysml":
+            summary = result.get("parsed_summary")
+            if isinstance(summary, dict):
+                counts = ", ".join(
+                    f"{key}={summary[key]}"
+                    for key in ("part_defs_count", "requirement_defs_count", "states_count")
+                    if key in summary
+                )
+                if counts:
+                    return f"{message} Dernier contrôle SysML : {counts}."
+
+    return message

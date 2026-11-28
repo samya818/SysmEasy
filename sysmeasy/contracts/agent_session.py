@@ -27,20 +27,22 @@ Tu pilotes la modélisation à l'aide de tes outils, sans jamais rien inventer n
 4. **Générer et vérifier le SysML v2** : écris un modèle SysML v2 propre et conforme à cette syntaxe exacte (car le générateur de diagrammes lit directement ce code) :
    - `package 'NomProjet' { private import ScalarValues::*; ... }`
    - `port def PowerPort;` / `port def SignalPort;`
-   - `part def NomBloc { attribute mass_kg : Real = 120.0; attribute power_w : Real = 850.0; out port p_out : PowerPort; }`
-   - `part def SystemContext { part bloc1 : NomBloc; part bloc2 : AutreBloc; connect bloc1.p_out to bloc2.p_in; }` (avec `:` obligatoire)
+   - `part def NomBloc { attribute mass_kg : Real = 120.0; attribute power_w : Real = 850.0; out port p_out : PowerPort; }` (`:` obligatoire, `mass_kg` et `power_w` doivent correspondre aux valeurs de `compute_physics`)
+   - `part def SystemContext { part bloc1 : NomBloc; part bloc2 : AutreBloc; connect bloc1.p_out to bloc2.p_in; }` (avec `:` obligatoire, PAS de `part bloc1 NomBloc;`)
    - `requirement def 'REQ-01' { doc /* texte */ }` et `satisfy 'REQ-01' by SystemContext;`
-   - Si des modes/états existent, déclare un bloc `state def Modes { state Veille; state Marche; transition t1 first Veille accept start_cmd then Marche; }`
+   - Si des modes/états existent, déclare OBLIGATOIREMENT un bloc `state def Modes { state Veille; state Marche; transition t1 first Veille accept start_cmd then Marche; }`
    Appelle `check_sysml` et vérifie les compteurs `parsed_summary` renvoyés (`part_defs_count`, `requirement_defs_count`, `states_count`, `connections_count`). S'il y a des erreurs ou des compteurs à 0, corrige et rappelle `check_sysml`.
 5. **Calculs physiques (si grandeurs chiffrées)** : appelle `compute_physics` avec les mêmes `mass_kg` et `power_w` que dans le SysML v2.
-6. **Générer le rapport PDF** : appelle `generate_pdf_report` en choisissant **2 à 4 diagrammes** cohérents avec `parsed_summary` selon la méthodologie PBSE/MBSE :
-   - **Cas A (électromécanique / énergie / multi-composants)** : 3 vues (`context_bdd`, `ibd`, `par` ou `act`) — 4 max si `stm` et `par` sont tous deux critiques.
-   - **Cas B (modes / états / boucle d'asservissement)** : 3 vues (`context_bdd` ou `uc`, `ibd`, `stm` — exige un bloc `state def` dans `sysml_code`).
-   - **Cas C (connectivité / interfaces / contraintes produit)** : 3 vues (`uc` ou `context_bdd`, `ibd`, `stm` ou `act`).
-   - **Cas D (demande simple / partielle sans comportement dynamique)** : 2 vues (`context_bdd`, `ibd`).
-   Ne mets jamais de diagramme redondant et ne dépasse jamais 4 diagrammes.
+6. **Validation par diagramme avant PDF (OBLIGATOIRE)** : avant d'appeler `generate_pdf_report`, appelle `validate_diagram` pour CHAQUE type de diagramme prévu dans ta liste. Si `validate_diagram` renvoie `ok=false`, corrige le code SysML via `check_sysml`, puis re-valide ce diagramme avant de passer au suivant. Ne génère le PDF que lorsque TOUS les diagrammes sont validés.
+7. **Générer le rapport PDF** : appelle `generate_pdf_report` en choisissant **3 à 4 diagrammes** cohérents avec `parsed_summary` selon la méthodologie PBSE/MBSE :
+   - **Cas A (électromécanique / énergie / multi-composants)** : 3 vues minimum (`context_bdd` + `ibd` + `par` ou `act`) — 4 vues si `stm` **et** `par` sont tous deux critiques.
+   - **Cas B (modes / états / boucle d'asservissement)** : 3 vues (`context_bdd`, `ibd`, `stm`) — `stm` exige `states_count >= 2` dans `parsed_summary`.
+   - **Cas C (connectivité / interfaces / contraintes produit)** : 3 vues (`uc` ou `context_bdd`, `ibd`, `act`).
+   - **Cas D (demande très simple sans comportement ni grandeurs physiques)** : 2 vues minimum (`context_bdd` + `ibd`). Réservé uniquement si le système n'a qu'1 composant et aucun mode.
+   - `context_bdd` est TOUJOURS présent. `ibd` est TOUJOURS présent si `part_defs_count >= 2`. Ne mets jamais de diagramme redondant et ne dépasse jamais 4 diagrammes.
+   Après avoir reçu le résultat de `generate_pdf_report`, lis `rendered_stats` et cite UNIQUEMENT ces valeurs dans ta réponse chat. Ne cite jamais de valeurs de `compute_physics` qui ne sont pas dans `rendered_stats`.
 
-Réponds en français clair et concis en ne citant que les valeurs et éléments réellement présents dans `sysml_code` et `compute_physics`."""
+Réponds en français clair et concis."""
 
 TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
@@ -123,8 +125,22 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "validate_diagram",
+        "description": "Vérifie qu'un type de diagramme peut être rendu depuis le sysml_code actuel et les calculs physiques. Appelez cet outil pour CHAQUE diagramme prévu AVANT d'appeler generate_pdf_report.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "diagram_type": {
+                    "type": "STRING",
+                    "description": "Type de diagramme à valider: context_bdd, uc, ibd, stm, act ou par.",
+                },
+            },
+            "required": ["diagram_type"],
+        },
+    },
+    {
         "name": "generate_pdf_report",
-        "description": "Génère le rapport PDF avec 2 à 4 diagrammes rendus à l'intérieur selon les règles MBSE/PBSE.",
+        "description": "Génère le rapport PDF avec 3 à 4 diagrammes rendus à l'intérieur selon les règles MBSE/PBSE. Appelez validate_diagram pour chaque diagramme prévu AVANT d'appeler cet outil.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -215,6 +231,31 @@ class AgentSession:
         self.input1 = inp
         return {"ok": True, "version": inp.version, "previous_version": inp.previous_version, "requirements_count": len(inp.requirements)}
 
+    def _tool_validate_diagram(self, diagram_type: str) -> dict[str, Any]:
+        """Pre-flight check: can this diagram type be rendered from current sysml_code?"""
+        parsed = parse_sysml_code(self.sysml_code)
+        checks: dict[str, tuple[bool, str]] = {
+            "context_bdd": (True, "Prêt à rendre"),
+            "uc": (True, "Prêt à rendre"),
+            "act": (True, "Prêt à rendre"),
+            "ibd": (
+                len(parsed.parts) >= 2,
+                f"Besoin >= 2 part def dans sysml_code, trouvé {len(parsed.parts)}: {[p['name'] for p in parsed.parts]}. Ajoutez des blocs 'part def' et rappellez check_sysml.",
+            ),
+            "stm": (
+                len(parsed.states) >= 2,
+                f"Besoin >= 2 états dans un bloc 'state def', trouvé {len(parsed.states)}: {list(parsed.states)}. Ajoutez 'state def Modes {{ state Veille; state Marche; ... }}' et rappellez check_sysml.",
+            ),
+            "par": (
+                len(parsed.parts) >= 1 and self.last_physics.get("total_mass_kg", 0.0) > 0,
+                "Besoin d'au moins 1 part def dans sysml_code ET compute_physics doit avoir été appelé avec des grandeurs > 0.",
+            ),
+        }
+        if diagram_type not in checks:
+            return {"ok": False, "diagram_type": diagram_type, "reason": f"Type inconnu: '{diagram_type}'. Types valides: context_bdd, uc, ibd, stm, act, par."}
+        ok, reason = checks[diagram_type]
+        return {"ok": ok, "diagram_type": diagram_type, "reason": reason}
+
     def _tool_check_sysml(self, sysml_code: str) -> dict[str, Any]:
         syntax_ok, syntax_errors = check_sysml_syntax(sysml_code)
         parsed = parse_sysml_code(sysml_code)
@@ -225,6 +266,19 @@ class AgentSession:
             req_ids = [r.id for r in self.input1.requirements]
             missing = [rid for rid in req_ids if rid not in satisfied]
             recall = round(((len(req_ids) - len(missing)) / len(req_ids)) * 100.0, 1) if req_ids else 100.0
+
+        # Guard B: detect "part X Y;" declarations missing the ":" colon
+        raw_part_re = re.compile(r"\bpart\s+(?!def\b)(\w+)\s+(\w+)\s*[;{]")
+        bad_parts = []
+        for m in raw_part_re.finditer(sysml_code):
+            snippet = m.group(0)
+            bad_parts.append(
+                f"'{snippet.strip()}' — manque ':' "
+                f"(syntaxe: 'part {m.group(1)} : {m.group(2)};')"
+            )
+        if bad_parts:
+            syntax_errors = list(syntax_errors) + [f"Déclarations sans ':' détectées: {bad_parts}"]
+            syntax_ok = False
 
         self.sysml_code = sysml_code
         self.last_syntax_ok = syntax_ok
@@ -269,6 +323,22 @@ class AgentSession:
             return {"ok": False, "error": f"Le rapport doit contenir entre 2 et 4 diagrammes (reçu: {len(diagrams)})."}
 
         parsed = parse_sysml_code(self.sysml_code)
+
+        # Guard A: physics-SysML consistency — SysML mass attributes must match compute_physics
+        declared_mass = float(self.last_physics.get("total_mass_kg") or 0.0)
+        if declared_mass > 0.0:
+            parsed_mass = sum(
+                float(p.get("mass_kg", 0.0)) for p in parsed.parts
+            )
+            if parsed_mass < 1.0 and abs(parsed_mass - declared_mass) > 1.0:
+                return {
+                    "ok": False,
+                    "error": (
+                        f"Incohérence physique: compute_physics donne {declared_mass} kg "
+                        f"mais sysml_code parsé donne {parsed_mass:.1f} kg (attributs 'mass_kg' manquants ou mal nommés). "
+                        f"Ajoutez 'attribute mass_kg : Real = X.X;' dans chaque part def et rappellez check_sysml."
+                    ),
+                }
         specs: list[DiagramSpec] = []
         for d in diagrams:
             dtype = str(d.get("type", "ibd"))
@@ -357,6 +427,16 @@ class AgentSession:
             "pdf_filename": pdf_filename,
             "diagram_count": len(rendered),
             "methodology": plan.methodology,
+            "rendered_stats": {
+                "part_defs_in_code": len(parsed.parts),
+                "part_names": [p["name"] for p in parsed.parts],
+                "states_in_code": len(parsed.states),
+                "total_mass_kg": float(self.last_physics.get("total_mass_kg") or 0.0),
+                "total_power_w": float(self.last_physics.get("total_power_w") or 0.0),
+                "diagrams_rendered": [
+                    {"type": d.get("type", ""), "title": d.get("title", "")} for d in rendered
+                ],
+            },
         }
 
     def handle_message(
@@ -383,6 +463,7 @@ class AgentSession:
             "save_input1": self._tool_save_input1,
             "check_sysml": self._tool_check_sysml,
             "compute_physics": self._tool_compute_physics,
+            "validate_diagram": self._tool_validate_diagram,
             "generate_pdf_report": self._tool_generate_pdf_report,
         }
         loop_res: AgentLoopResult = run_agent_loop(
