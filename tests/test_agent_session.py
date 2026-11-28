@@ -133,12 +133,12 @@ def test_session_syncs_physics_and_rejects_empty_stm(tmp_path):
     sysml_no_stm = """package 'FillCapMachine' {
     private import ScalarValues::*;
     part def UniteRemplissage {
-        attribute mass : Real = 150.0 [kg];
-        attribute power : Real = 1200.0 [W];
+        attribute mass_kg : Real = 150.0;
+        attribute power_w : Real = 1200.0;
     }
     part def StationBouchage {
-        attribute mass : Real = 225.0 [kg];
-        attribute power : Real = 1650.0 [W];
+        attribute mass_kg : Real = 225.0;
+        attribute power_w : Real = 1650.0;
     }
 }"""
     chk = session._tool_check_sysml(sysml_no_stm)
