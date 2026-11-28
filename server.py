@@ -209,59 +209,7 @@ async def export_pdf_report(model_key: str, doc_name: Optional[str] = None):
 # MOTEUR GÉNÉRALISABLE D'EXTRACTION SÉMANTIQUE & RENDU DYNAMIQUE
 # =============================================================================
 
-def _render_dynamic_ibd(project_name: str, components: list[dict], physics, output_path: str) -> None:
-    """Render a clean SysML v2 IBD overview diagram for dynamically parsed specifications."""
-    fig, ax = plt.subplots(figsize=(10, 5.4), dpi=180)
-    ax.set_xlim(0, 10)
-    ax.set_ylim(0, 5.4)
-    ax.axis("off")
 
-    frame = patches.FancyBboxPatch((0.2, 0.2), 9.6, 5.0, boxstyle="round,pad=0.08", fc="#F8FAFC", ec="#1E3A8A", lw=1.6)
-    ax.add_patch(frame)
-    ax.text(0.45, 4.9, f"ibd [part def] {project_name}Assembly", fontsize=11, fontweight="bold", color="#1E3A8A")
-    status_color = "#059669" if physics.status == "OK" else "#D97706"
-    ax.text(
-        9.55, 4.9,
-        f"M5: {physics.total_mass_kg:.1f} kg | {physics.total_power_w:.0f} W | {physics.autonomy_min:.1f} min [{physics.status}]",
-        ha="right", fontsize=8.5, fontweight="bold", color=status_color,
-    )
-
-    cols = 3
-    positions: dict[str, tuple[float, float]] = {}
-    for idx, comp in enumerate(components[:9]):
-        row, col = divmod(idx, cols)
-        x = 0.55 + col * 3.1
-        y = 3.35 - row * 1.45
-        positions[comp["name"]] = (x, y)
-        box = patches.FancyBboxPatch((x, y), 2.75, 1.05, boxstyle="round,pad=0.06", fc="#FFFFFF", ec="#3B82F6", lw=1.2)
-        ax.add_patch(box)
-        ax.text(x + 1.375, y + 0.78, comp["name"][:24], ha="center", va="center", fontsize=8.5, fontweight="bold", color="#0F172A")
-        ax.text(
-            x + 1.375, y + 0.48,
-            f"mass: {comp['mass_kg']} kg | power: {comp['power_w']} W",
-            ha="center", va="center", fontsize=7.5, color="#475569",
-        )
-        ports = comp.get("ports", [])
-        if ports:
-            port_lbl = ", ".join(f"{p['direction']}:{p['name']}" for p in ports[:2])
-            ax.text(x + 1.375, y + 0.20, f"[{port_lbl}]", ha="center", va="center", fontsize=6.8, color="#2563EB")
-
-    # Draw power flow arrows from out-port sources to in-port consumers
-    sources = [c for c in components[:9] if any(p.get("direction") == "out" for p in c.get("ports", []))]
-    sinks = [c for c in components[:9] if any(p.get("direction") == "in" for p in c.get("ports", []))]
-    if sources and sinks:
-        sx, sy = positions[sources[0]["name"]]
-        for sink in sinks:
-            tx, ty = positions[sink["name"]]
-            if (sx, sy) != (tx, ty):
-                ax.annotate(
-                    "", xy=(tx + 1.375, ty + 1.05), xytext=(sx + 1.375, sy),
-                    arrowprops=dict(arrowstyle="->", color="#F59E0B", lw=1.1, ls="--", alpha=0.8),
-                )
-
-    plt.tight_layout()
-    plt.savefig(output_path, dpi=180, bbox_inches="tight")
-    plt.close(fig)
 
 
 def build_canonical_model_from_input(
