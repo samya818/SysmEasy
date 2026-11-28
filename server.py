@@ -45,7 +45,7 @@ AGENT_SESSIONS: dict[str, AgentSession] = {}
 app = FastAPI(
     title="SysmEasy - Studio d'Ingénierie Système SysML v2",
     description="Plateforme de formalisation MBSE et de vérification d'invariants formels",
-    version="1.0.0"
+    version="2.5.0"
 )
 
 STATIC_DIR = os.path.join(BASE_DIR, "static")
