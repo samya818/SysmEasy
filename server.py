@@ -40,6 +40,15 @@ from sysmeasy.methodology import render_selected_diagrams, select_diagrams
 
 DYNAMIC_REPORTS: dict[str, dict] = {}
 AGENT_SESSIONS: dict[str, AgentSession] = {}
+MAX_CACHED_ITEMS = 100
+
+def _prune_cache(cache_dict: dict):
+    """Prune cache if it exceeds max size to prevent memory leaks in long-running processes."""
+    if len(cache_dict) > MAX_CACHED_ITEMS:
+        oldest_keys = list(cache_dict.keys())[:20]
+        for k in oldest_keys:
+            cache_dict.pop(k, None)
+
 
 
 app = FastAPI(
@@ -326,6 +335,7 @@ def build_canonical_model_from_input(
         },
     }
     DYNAMIC_REPORTS[model_key] = canonical
+    _prune_cache(DYNAMIC_REPORTS)
     return canonical
 
 
@@ -523,6 +533,7 @@ async def agentic_chat(req: ChatRequest):
     else:
         session = AgentSession(output_dir=GENERATED_DIR, session_id=sid)
         AGENT_SESSIONS[session.session_id] = session
+        _prune_cache(AGENT_SESSIONS)
 
     try:
         reply = session.handle_message(
