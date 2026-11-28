@@ -185,7 +185,7 @@ def detect_env_llm_provider(override_gemini_key: str | None = None) -> LLMProvid
 
 
 def set_gemini_api_key(api_key: str) -> list[str]:
-    """Validate a user-supplied Gemini API key, activate it in memory, and persist to .env."""
+    """Validate a user-supplied Gemini API key and return available models without globally mutating os.environ unless no env key exists."""
     global _CACHED_GEMINI_MODELS, _LAST_WORKING_GEMINI_MODEL
     clean_key = api_key.strip()
     if not clean_key:
@@ -209,7 +209,9 @@ def set_gemini_api_key(api_key: str) -> list[str]:
     except Exception as exc:
         raise ValueError(f"Impossible de vérifier la clé Gemini : {exc}") from exc
 
-    os.environ["GEMINI_API_KEY"] = clean_key
+    # Only set os.environ if not already present or if explicitly requested, but keep per-request header as priority #1
+    if not os.environ.get("GEMINI_API_KEY"):
+        os.environ["GEMINI_API_KEY"] = clean_key
     _CACHED_GEMINI_MODELS = None
     _LAST_WORKING_GEMINI_MODEL = None
 
