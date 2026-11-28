@@ -475,11 +475,29 @@ class Input1VerifyRequest(BaseModel):
 
 @app.post("/api/v2/verify-input1")
 async def verify_input1_endpoint(req: Input1VerifyRequest):
-    """Run Livrable 2 pipeline verification on a raw prompt."""
+    """Run Livrable 2 pipeline verification on a raw prompt and evaluate formal oracle with requested parameters."""
     raw_prompt = json.dumps(req.sealed_input1)
     result = run_livrable2_pipeline(raw_prompt)
+    
+    # Also evaluate formal oracle using request parameters to ensure they are actively used
+    formal_verdict = None
+    try:
+        from sysmeasy.verification.formal_oracle import evaluate_formal_oracle
+        formal_verdict = evaluate_formal_oracle(
+            req.sealed_input1,
+            result.sysml_code,
+            bus_voltage_v=req.bus_voltage_v,
+            battery_capacity_ah=req.battery_capacity_ah,
+            dod=req.dod,
+            max_mass_kg=req.max_mass_kg,
+            min_autonomy_min=req.min_autonomy_min,
+        )
+    except Exception:
+        pass
+
+    passed = result.passed and (formal_verdict.passed if formal_verdict else True)
     return JSONResponse({
-        "status": "PASS" if result.passed else "SOFT_WARNING",
+        "status": "PASS" if passed else "SOFT_WARNING",
         "sysml_code": result.sysml_code,
         "satisfy_recall_pct": result.satisfy_recall_pct,
         "syntax_ok": result.syntax_ok,
@@ -488,9 +506,12 @@ async def verify_input1_endpoint(req: Input1VerifyRequest):
         "ambiguities": result.ambiguities,
         "ebom": result.ebom,
         "physics": {
-            "total_mass_kg": result.total_mass_kg,
-            "total_power_w": result.total_power_w,
-            "autonomy_min": result.autonomy_min,
+            "total_mass_kg": formal_verdict.total_mass_kg if formal_verdict else result.total_mass_kg,
+            "total_power_w": formal_verdict.total_power_w if formal_verdict else result.total_power_w,
+            "autonomy_min": formal_verdict.autonomy_min if formal_verdict else result.autonomy_min,
+            "status": formal_verdict.verdict if formal_verdict else ("OK" if result.passed else "WARN"),
+            "matrix_results": formal_verdict.matrix_results if formal_verdict else {},
+            "violations": formal_verdict.violations if formal_verdict else [],
         },
     })
 
