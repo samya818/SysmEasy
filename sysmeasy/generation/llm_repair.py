@@ -1,7 +1,7 @@
 """LLM-driven SysML v2 repair loop and semantic completion (Agent 3 & Agent 4 & Agent 6).
 
 Implements the Livrable 2 design choices:
-- Choice 1 & Role Agent 3/4: Fast ANTLR4 syntax repair loop (< 50ms parser feedback)
+- Choice 1 & Role Agent 3/4: ANTLR4 syntax repair loop
 - TTool-AI (p. 6): Clean context reset on repair to prevent error-cascading
 - Choice 10 (p. 12): Semantic satisfaction completion cycle with proof by REQ-ID
 - Choice 8 (p. 11): Lucid stop after max 2 attempts to avoid infinite loops

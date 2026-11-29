@@ -2,7 +2,7 @@
 
 Implements the Livrable 2 design choices:
 - Choice 8 (p. 11, 18-19): Two-level memory (durable rules vs temporary case alerts) & lucid stopping criteria.
-- Choice 1 & 10 (p. 7, 12, 17): Fast ANTLR4 syntax repair loop with LLM callback.
+- Choice 1 & 10 (p. 7, 12, 17): ANTLR4 syntax repair loop with LLM callback.
 - Choice 10 & Role Agent 6b (p. 18): Full-model cognitive review (ISO 29148) without truncation.
 """
 

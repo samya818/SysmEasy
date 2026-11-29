@@ -8,13 +8,15 @@ from sysmeasy.elicitation.specification_gap_detector import (
 
 
 class _FakeReviewClient:
-    def __init__(self, response: AgentTurnResponse) -> None:
-        self.response = response
+    def __init__(self, *responses: AgentTurnResponse) -> None:
+        self.responses = list(responses)
         self.request = None
+        self.requests = []
 
     def chat_with_tools(self, system_prompt, contents, tools=None, *, temperature=0.0):
         self.request = contents
-        return self.response
+        self.requests.append(contents)
+        return self.responses.pop(0)
 
 
 def test_review_returns_structured_gaps_and_keeps_source_as_data():
@@ -52,6 +54,13 @@ def test_review_rejects_assumption_without_exact_user_approval():
                 '"approved_assumptions":[{"assumption":"Use 1200 W.",'
                 '"user_approval_quote":"Use a reasonable default."}]}'
             )
+        ),
+        AgentTurnResponse(
+            text=(
+                '{"blocking_gaps":[],"non_blocking_gaps":[],'
+                '"approved_assumptions":[{"assumption":"Use 1200 W.",'
+                '"user_approval_quote":"Use a reasonable default."}]}'
+            )
         )
     )
 
@@ -61,3 +70,74 @@ def test_review_rejects_assumption_without_exact_user_approval():
             "Machine testing system.",
             clarification_answers=("I do not know the power.",),
         )
+    assert len(client.requests) == 2
+
+
+def test_review_accepts_verbatim_evidence_across_whitespace_variations():
+    client = _FakeReviewClient(
+        AgentTurnResponse(
+            text=(
+                '{"blocking_gaps":[{"topic":"Temperature","reason":"Needed for safety.",'
+                '"question":"What is the limit?",'
+                '"source_evidence":"temperature threshold is unknown."}],'
+                '"non_blocking_gaps":[],"approved_assumptions":[]}'
+            )
+        )
+    )
+
+    result = review_specification(client, "The temperature\nthreshold is unknown.")
+
+    assert result.blocking_gaps[0]["source_evidence"] == "temperature threshold is unknown."
+    assert len(client.requests) == 1
+
+
+def test_review_retries_invalid_source_evidence_once():
+    client = _FakeReviewClient(
+        AgentTurnResponse(
+            text=(
+                '{"blocking_gaps":[{"topic":"Speed","reason":"Needed for sizing.",'
+                '"question":"What is the maximum speed?",'
+                '"source_evidence":"maximum operating speed"}],'
+                '"non_blocking_gaps":[],"approved_assumptions":[]}'
+            )
+        ),
+        AgentTurnResponse(
+            text=(
+                '{"blocking_gaps":[{"topic":"Speed","reason":"Needed for sizing.",'
+                '"question":"What is the maximum speed?",'
+                '"source_evidence":"3 600 tr/min"}],'
+                '"non_blocking_gaps":[],"approved_assumptions":[]}'
+            )
+        ),
+    )
+
+    result = review_specification(client, "La vitesse maximale est de 3 600 tr/min.")
+
+    assert result.blocking_gaps[0]["source_evidence"] == "3 600 tr/min"
+    assert len(client.requests) == 2
+
+
+def test_review_retries_invalid_json_once():
+    client = _FakeReviewClient(
+        AgentTurnResponse(text="This response is not JSON."),
+        AgentTurnResponse(
+            text='{"blocking_gaps":[],"non_blocking_gaps":[],"approved_assumptions":[]}'
+        ),
+    )
+
+    result = review_specification(client, "Machine testing system.")
+
+    assert result.blocking_gaps == ()
+    assert len(client.requests) == 2
+
+
+def test_review_rejects_json_still_invalid_after_one_retry():
+    client = _FakeReviewClient(
+        AgentTurnResponse(text="This response is not JSON."),
+        AgentTurnResponse(text="Still not JSON."),
+    )
+
+    with pytest.raises(SpecificationGapReviewError, match="après une tentative de correction"):
+        review_specification(client, "Machine testing system.")
+
+    assert len(client.requests) == 2

@@ -38,12 +38,34 @@ def test_compiler_rejects_injected_syntax_errors():
     broken_semicolon = valid_code.replace("attribute power_w : Real = 15.0;", "attribute power_w : Real = 15.0")
     ok, errors = check_sysml_syntax(broken_semicolon)
     assert ok is False
-    assert any("semicolon" in err.lower() for err in errors)
+    assert errors
+    assert any("Line " in err for err in errors)
 
     broken_brace = valid_code[:-2]
     ok2, errors2 = check_sysml_syntax(broken_brace)
     assert ok2 is False
-    assert any("unclosed braces" in err.lower() for err in errors2)
+    assert errors2
+
+
+def test_compiler_rejects_invalid_attribute_expression():
+    payload = _load_rover_v10()
+    valid_code = render_sysml_from_input1(payload)
+    invalid_code = valid_code.replace(
+        "attribute power_w : Real = 15.0;",
+        "attribute power_w : Real = @;",
+    )
+
+    ok, errors = check_sysml_syntax(invalid_code)
+
+    assert ok is False
+    assert errors
+
+
+def test_compiler_preserves_package_requirement():
+    ok, errors = check_sysml_syntax("part def Chassis { attribute mass_kg : Real; }")
+
+    assert ok is False
+    assert any("Missing root 'package' declaration" in error for error in errors)
 
 
 def test_repair_loop_recovers_from_syntax_fault():

@@ -14,7 +14,7 @@ SysmEasy transforms a structured natural-language specification (INPUT 1) into a
 1. **A1** — PDF extraction (PyMuPDF)
 2. **A2** — Requirement elicitation and COTS lookup
 3. **A3** — SysML v2 code generation (Jinja2 + LLM repair)
-4. **A4** — Syntactic validation (ANTLR4 grammar)
+4. **A4** — SysML v2 syntax validation (generated ANTLR4 parser)
 5. **M5** — Physics and mass budget calculation (Python + Z3)
 6. **A6a** — Formal oracle (Z3 SMT)
 7. **A6b** — Cognitive review (ISO 29148 conformance via LLM)
@@ -29,7 +29,7 @@ sysmeasy/
 │   ├── extraction/       # A1 — PDF and text ingestion
 │   ├── elicitation/      # A2 — NL requirement → INPUT 1 contract (JCS RFC 8785)
 │   ├── generation/       # A3 — SysML v2 modeling & active LLM repair loop
-│   ├── validation/       # A4 — Fast ANTLR4 syntax checker (< 50ms)
+│   ├── validation/       # A4 — Generated SysML v2 ANTLR4 parser
 │   ├── verification/     # A5 — Consultative physics balance (mass, power, autonomy)
 │   ├── review/           # A6 — Semantic satisfaction recall (>=95%) & cognitive review
 │   ├── orchestrator/     # A7 — Two-level memory & lucid stopping orchestrator
@@ -42,6 +42,13 @@ sysmeasy/
 ├── server.py             # FastAPI web application server
 └── pyproject.toml
 ```
+
+The A4 parser is generated from
+[daltskin/sysml-v2-grammar](https://github.com/daltskin/sysml-v2-grammar)
+v2026.09.1, derived from the OMG SysML v2/KerML textual grammar. The ANTLR
+Python runtime is pinned to 4.13.2 to match the generated sources. This stage
+validates syntax; semantic validation remains in the separate verification
+stages.
 
 ---
 
