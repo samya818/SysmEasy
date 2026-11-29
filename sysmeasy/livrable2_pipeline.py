@@ -305,7 +305,15 @@ def run_livrable2_pipeline(prompt: str, *, strict_llm: bool = False, override_ge
     if not syntax_ok and provider is not None:
         for attempt in range(2, 4):  # max 2 tentatives de réparation
             repair_attempts = attempt
-            repaired = repair_sysml_syntax(sysml_code, syntax_errors, provider)
+            repaired = repair_sysml_syntax(
+                sysml_code,
+                syntax_errors,
+                provider,
+                project_name=project_name,
+                conops=conops,
+                components=components,
+                requirements=requirements,
+            )
             ok_rep, err_rep = check_sysml_syntax(repaired)
             if ok_rep:
                 sysml_code = repaired

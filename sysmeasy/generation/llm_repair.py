@@ -32,20 +32,41 @@ def repair_sysml_syntax(
     diagnostics: list[str],
     provider: LLMProvider,
     *,
+    project_name: str = "",
+    conops: str = "",
+    components: list[dict[str, Any]] | None = None,
+    requirements: list[dict[str, Any]] | None = None,
     rules_memo: list[str] | None = None,
 ) -> str:
-    """Repair SysML v2 syntax using an isolated clean-context prompt (TTool-AI reset)."""
-    memo_text = ""
+    """Repair SysML v2 syntax using an isolated clean-context prompt (TTool-AI reset + 2-level memory)."""
+    memo_lines = []
+    if project_name:
+        memo_lines.append(f"Système cible : {project_name}")
+    if conops:
+        memo_lines.append(f"Mission / ConOps : {conops[:200]}")
+    if components:
+        comp_names = [c.get("name", "") for c in components if c.get("name")]
+        if comp_names:
+            memo_lines.append(f"Composants obligatoires à conserver (part def) : {', '.join(comp_names)}")
+    if requirements:
+        req_ids = [r.get("id", "") for r in requirements if r.get("id")]
+        if req_ids:
+            memo_lines.append(f"Exigences obligatoires à conserver (requirement def / satisfy) : {', '.join(req_ids)}")
     if rules_memo:
-        memo_text = "\nRègles de modélisation durables (Mémoire Orchestrateur) :\n" + "\n".join(f"- {r}" for r in rules_memo)
+        memo_lines.extend(rules_memo)
+
+    memo_text = ""
+    if memo_lines:
+        memo_text = "\n\nContexte d'ingénierie & Mémoire durable Orchestrateur :\n" + "\n".join(f"- {m}" for m in memo_lines)
 
     system_prompt = (
         "Tu es l'Agent 3 (Architecte SysML v2). Ta tâche est de corriger les erreurs de syntaxe SysML v2 "
-        "signalées par le compilateur ANTLR (Agent 4). Ne modifie pas la sémantique ni les noms de blocs.\n"
+        "signalées par le compilateur ANTLR (Agent 4) en respectant scrupuleusement le contexte système fourni par l'Orchestrateur.\n"
         "Règles strictes :\n"
         "1. Respecte la grammaire OMG SysML v2 (accolades appariées, points-virgules en fin d'attributs/satisfy).\n"
-        "2. Conserve les 'part def', 'requirement def', 'port' in/out et 'satisfy'.\n"
-        "3. Réponds UNIQUEMENT avec le code SysML v2 brut, sans explications, sans balises markdown."
+        "2. Conserve TOUS les 'part def', 'requirement def', 'port' in/out et relations 'satisfy' cités dans le contexte.\n"
+        "3. Ne supprime aucun composant ni aucune exigence pour masquer une erreur.\n"
+        "4. Réponds UNIQUEMENT avec le code SysML v2 brut corrigé, sans texte conversationnel, sans balises markdown."
         f"{memo_text}"
     )
 
@@ -55,7 +76,7 @@ def repair_sysml_syntax(
         f"```sysml\n{code}\n```\n\n"
         f"Diagnostics d'erreurs retournés par ANTLR4 :\n"
         f"{diagnostics_formatted}\n\n"
-        f"Corrige le code pour qu'il soit syntaxiquement valide."
+        f"Corrige le code pour qu'il soit syntaxiquement valide tout en préservant l'intégrité de l'architecture."
     )
 
     resp = provider.complete(system_prompt, user_prompt, temperature=0.0)
@@ -68,11 +89,24 @@ def repair_sysml_syntax(
 def make_llm_repair_fn(
     provider: LLMProvider,
     *,
+    project_name: str = "",
+    conops: str = "",
+    components: list[dict[str, Any]] | None = None,
+    requirements: list[dict[str, Any]] | None = None,
     rules_memo: list[str] | None = None,
 ) -> Callable[[str, list[str]], str]:
-    """Create a repair callback compatible with generate_with_repair."""
+    """Create a repair callback compatible with generate_with_repair enriched with full context."""
     def _repair(code: str, diagnostics: list[str]) -> str:
-        return repair_sysml_syntax(code, diagnostics, provider, rules_memo=rules_memo)
+        return repair_sysml_syntax(
+            code,
+            diagnostics,
+            provider,
+            project_name=project_name,
+            conops=conops,
+            components=components,
+            requirements=requirements,
+            rules_memo=rules_memo,
+        )
     return _repair
 
 

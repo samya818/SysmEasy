@@ -23,10 +23,8 @@ def test_session_clarification_then_dynamic_update_and_pdf(tmp_path):
         doc /* Autonomie minimale 30 min */
     }
     part def Batterie {
-        attribute mass_kg : Real = 1.2;
     }
     part def Moteur {
-        attribute mass_kg : Real = 0.8;
     }
     part def Drone {
         part bat : Batterie;
@@ -37,6 +35,9 @@ def test_session_clarification_then_dynamic_update_and_pdf(tmp_path):
 
     client = _FakeGeminiClient(
         [
+            AgentTurnResponse(
+                text='{"blocking_gaps": [], "non_blocking_gaps": [], "approved_assumptions": []}',
+            ),
             # Turn 1: agent asks a clarification question
             AgentTurnResponse(
                 text="",
@@ -106,8 +107,86 @@ def test_session_clarification_then_dynamic_update_and_pdf(tmp_path):
 
     assert r2.waiting_for_user is False
     assert r2.input1_version == "1.0"
+    assert session.input1 is not None
+    assert session.input1.clarifications == ["2 kg maximum."]
     assert r2.pdf_filename is not None
     assert os.path.isfile(os.path.join(str(tmp_path), r2.pdf_filename))
+
+
+def test_gap_review_pauses_chat_and_records_only_user_approved_assumptions(tmp_path):
+    approval = "Je ne connais pas la puissance; j'autorise une hypothèse explicitement marquée."
+    client = _FakeGeminiClient(
+        [
+            AgentTurnResponse(
+                text=(
+                    '{"blocking_gaps":[{"topic":"Puissance nominale",'
+                    '"reason":"Elle est nécessaire au bilan énergétique demandé.",'
+                    '"question":"Quelle est la puissance nominale ?",'
+                    '"source_evidence":"Faire un bilan énergétique."}],'
+                    '"non_blocking_gaps":[],"approved_assumptions":[]}'
+                ),
+            ),
+            AgentTurnResponse(
+                text=(
+                    '{"blocking_gaps":[],"non_blocking_gaps":[],'
+                    '"approved_assumptions":[{"assumption":"Puissance proposée à titre d’hypothèse.",'
+                    '"user_approval_quote":"' + approval + '"}]}'
+                ),
+            ),
+            AgentTurnResponse(
+                text="",
+                tool_calls=[
+                    ToolCall(
+                        name="save_input1",
+                        args={
+                            "project_name": "MachineTest",
+                            "description": "Machine sous test.",
+                            "requirements": [{"id": "REQ-01", "text": "Communiquer avec la machine."}],
+                        },
+                    )
+                ],
+                raw_parts=[{"functionCall": {"name": "save_input1", "args": {}}}],
+            ),
+            AgentTurnResponse(text="Contrat enregistré avec l’hypothèse explicitée."),
+        ]
+    )
+    session = AgentSession(output_dir=str(tmp_path), session_id="gap-review", client=client)
+
+    first = session.handle_message(
+        "La machine doit communiquer avec le système de test. Faire un bilan énergétique."
+    )
+    assert first.waiting_for_user is True
+    assert "Puissance nominale" in first.reply_text
+    assert session.input1 is None
+
+    second = session.handle_message(approval)
+    assert second.waiting_for_user is False
+    assert second.input1_version == "1.0"
+    assert session.input1 is not None
+    assert session.input1.assumptions == [
+        f"Puissance proposée à titre d’hypothèse. (accord utilisateur : « {approval} »)"
+    ]
+    assert session.input1.clarifications == [approval]
+
+
+def test_save_input1_preserves_arbitrages_and_assumptions(tmp_path):
+    session = AgentSession(output_dir=str(tmp_path), session_id="audit-input1", client=_FakeGeminiClient([]))
+    ambiguities = ["Puissance nominale non spécifiée dans la source."]
+    assumptions = ["La puissance de 1200 W est une hypothèse à valider."]
+    session._approved_assumptions = assumptions
+
+    result = session._tool_save_input1(
+        "MachineTest",
+        "Machine sous test.",
+        [{"id": "REQ-01", "text": "Communiquer avec la machine sous test."}],
+        [{"name": "MachineSousTest", "description": "Machine communiquée."}],
+        ambiguities=ambiguities,
+    )
+
+    assert result["ok"] is True
+    assert session.input1 is not None
+    assert session.input1.ambiguities == ambiguities
+    assert session.input1.assumptions == assumptions
 
 
 def test_session_rejects_more_than_4_diagrams(tmp_path):
@@ -155,7 +234,14 @@ def test_session_syncs_physics_and_rejects_empty_stm(tmp_path):
         "FillCapMachine",
         "Machine de remplissage.",
         [{"id": "REQ-01", "text": "Masse <= 400 kg"}],
-        [{"name": "UniteRemplissage", "description": "Doseur"}],
+        [
+            {"name": "UniteRemplissage", "description": "Doseur"},
+            {"name": "StationBouchage", "description": "Station de bouchage"},
+        ],
+    )
+    session._source_specification = (
+        "UniteRemplissage : 150.0 kg, 1200.0 W. "
+        "StationBouchage : 225.0 kg, 1650.0 W."
     )
     sysml_no_stm = """package 'FillCapMachine' {
     private import ScalarValues::*;

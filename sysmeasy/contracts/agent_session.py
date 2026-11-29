@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import uuid
@@ -13,25 +14,29 @@ from pydantic import ValidationError
 from sysmeasy.contracts.agent_loop import AgentLoopResult, run_agent_loop
 from sysmeasy.contracts.gemini_tools_client import GeminiToolsClient
 from sysmeasy.contracts.input1_v3 import Component, Input1, Requirement
+from sysmeasy.elicitation.specification_gap_detector import review_specification
 from sysmeasy.livrable2_pipeline import Livrable2Result
 from sysmeasy.methodology.diagram_renderer import parse_sysml_code, render_selected_diagrams
 from sysmeasy.methodology.diagram_selector import DiagramPlan, DiagramSpec, VALID_DIAGRAM_TYPES
 from sysmeasy.validation.antlr_compiler import check_sysml_syntax
+from sysmeasy.verification.numeric_provenance import find_ungrounded_numeric_claims
 
 SYSTEM_PROMPT = """Tu es SysmEasy, un assistant d'ingénierie système (MBSE / SysML v2).
 Tu pilotes la modélisation à l'aide de tes outils, sans jamais rien inventer ni coder en dur :
 
-1. **Analyser le besoin** (texte ou cahier des charges PDF joint).
-2. **Clarifier si nécessaire** : si des informations critiques manquent ou sont ambiguës (ex: tension, autonomie, masse max, modes de fonctionnement), appelle `ask_user` pour poser tes questions directement dans le chat et attends la réponse de l'utilisateur.
+1. **Analyser le besoin** (texte ou cahier des charges PDF joint) en tenant compte du résultat de la revue indépendante préalable.
+2. **Clarifier si nécessaire** : les questions bloquantes identifiées par la revue préalable doivent être posées avant `save_input1` et avant toute génération. Ne pose pas de questions génériques sans lien avec les sorties demandées.
 3. **Structurer `Input1`** : appelle `save_input1` avec `project_name`, `description` (texte libre), `requirements` (`id`: `REQ-01`, `REQ-02`..., `text`), et `components` (`name`, `description`). Lors d'une modification demandée par l'utilisateur, mets à jour `Input1` en appelant de nouveau `save_input1` (la version s'incrémente automatiquement).
+   - Ne marque comme hypothèse que celles retournées par la revue préalable après accord utilisateur; une hypothèse non autorisée doit rester un point à clarifier.
 4. **Générer et vérifier le SysML v2** : écris un modèle SysML v2 propre et conforme à cette syntaxe exacte (car le générateur de diagrammes lit directement ce code) :
    - `package 'NomProjet' { private import ScalarValues::*; ... }`
    - `port def PowerPort;` / `port def SignalPort;`
-   - `part def NomBloc { attribute mass_kg : Real = 120.0; attribute power_w : Real = 850.0; out port p_out : PowerPort; }` (`:` obligatoire, `mass_kg` et `power_w` doivent correspondre aux valeurs de `compute_physics`)
+   - N'ajoute des attributs numériques que si leur valeur est présente dans la source ou explicitement autorisée comme hypothèse; ne transforme jamais une inconnue en `0.0` ou en valeur plausible inventée.
+   - `part def NomBloc { attribute mass_kg : Real = 12.0; out port p_out : PowerPort; }` est un exemple de syntaxe uniquement, pas une valeur par défaut.
    - `part def SystemContext { part bloc1 : NomBloc; part bloc2 : AutreBloc; connect bloc1.p_out to bloc2.p_in; }` (avec `:` obligatoire, PAS de `part bloc1 NomBloc;`)
    - `requirement def 'REQ-01' { doc /* texte */ }` et `satisfy 'REQ-01' by SystemContext;`
-   - Si des modes/états existent, déclare OBLIGATOIREMENT un bloc `state def Modes { state Veille; state Marche; transition t1 first Veille accept start_cmd then Marche; }`
-   Appelle `check_sysml` et vérifie les compteurs `parsed_summary` renvoyés (`part_defs_count`, `requirement_defs_count`, `states_count`, `connections_count`). S'il y a des erreurs ou des compteurs à 0, corrige et rappelle `check_sysml`.
+   - Ne crée des états ou transitions que s'ils sont décrits dans la source ou explicitement confirmés par l'utilisateur; n'invente pas de cycle de vie pour remplir un diagramme.
+   Appelle `check_sysml` et vérifie les compteurs `parsed_summary` renvoyés (`part_defs_count`, `requirement_defs_count`, `states_count`, `connections_count`) ainsi que `grounding_ok`. Si un nombre n'est pas justifié, retire-le ou demande une clarification; ne prétends jamais qu'une valeur non vérifiée est une hypothèse approuvée.
 5. **Calculs physiques (si grandeurs chiffrées)** : appelle `compute_physics` avec les mêmes `mass_kg` et `power_w` que dans le SysML v2.
 6. **Validation par diagramme avant PDF (OBLIGATOIRE)** : avant d'appeler `generate_pdf_report`, appelle `validate_diagram` pour CHAQUE type de diagramme prévu dans ta liste. Si `validate_diagram` renvoie `ok=false`, corrige le code SysML via `check_sysml`, puis re-valide ce diagramme avant de passer au suivant. Ne génère le PDF que lorsque TOUS les diagrammes sont validés.
 7. **Générer le rapport PDF** : appelle `generate_pdf_report` en choisissant **3 à 4 diagrammes** cohérents avec `parsed_summary` selon la méthodologie PBSE/MBSE :
@@ -58,7 +63,7 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
     },
     {
         "name": "save_input1",
-        "description": "Enregistre ou met à jour le contrat Input1 validé par Pydantic (incrémente la version v1.0 -> v1.1 automatiquement).",
+        "description": "Enregistre ou met à jour Input1. Les hypothèses doivent provenir de la revue préalable avec citation d'accord utilisateur.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -86,13 +91,23 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
                         "required": ["name"],
                     },
                 },
+                "ambiguities": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"},
+                    "description": "Informations manquantes ou à arbitrer, sans inventer de réponse.",
+                },
+                "assumptions": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"},
+                    "description": "Hypothèses explicitement retenues et à valider.",
+                },
             },
             "required": ["project_name", "description", "requirements"],
         },
     },
     {
         "name": "check_sysml",
-        "description": "Vérifie la syntaxe SysML v2 et la couverture des exigences REQ-XX par des clauses satisfy.",
+        "description": "Vérifie la syntaxe, la couverture satisfy et la provenance source/hypothèse des valeurs mass_kg et power_w.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -140,7 +155,7 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
     },
     {
         "name": "generate_pdf_report",
-        "description": "Génère le rapport PDF avec 3 à 4 diagrammes rendus à l'intérieur selon les règles MBSE/PBSE. Appelez validate_diagram pour chaque diagramme prévu AVANT d'appeler cet outil.",
+        "description": "Génère le rapport PDF uniquement si les nombres SysML sont justifiés par la source ou par des hypothèses explicitement approuvées.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -197,6 +212,16 @@ class AgentSession:
         self.last_syntax_ok: bool = False
         self.last_pdf_path: str | None = None
         self.last_pdf_filename: str | None = None
+        self._specification_review_complete = False
+        self._source_specification = ""
+        self._pending_gaps: tuple[dict[str, str], ...] = ()
+        self._clarification_answers: list[str] = []
+        self._review_ambiguities: list[str] = []
+        self._approved_assumptions: list[str] = []
+        self._confirmed_clarifications: list[str] = []
+        self._agent_question_pending = False
+        self._review_trace: dict[str, Any] | None = None
+        self.last_ungrounded_numeric_claims: list[dict[str, str]] = []
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -215,8 +240,22 @@ class AgentSession:
         description: str,
         requirements: list[dict[str, Any]],
         components: list[dict[str, Any]] | None = None,
+        ambiguities: list[str] | None = None,
+        assumptions: list[str] | None = None,
     ) -> dict[str, Any]:
         version, prev = self._next_version()
+        unapproved_assumptions = [
+            item for item in (assumptions or [])
+            if item not in self._approved_assumptions
+        ]
+        if unapproved_assumptions:
+            return {
+                "ok": False,
+                "error": (
+                    "Hypothèse non enregistrée : l'accord utilisateur correspondant n'a pas été vérifié "
+                    "par la revue préalable."
+                ),
+            }
         try:
             inp = Input1(
                 version=version,
@@ -225,6 +264,9 @@ class AgentSession:
                 description=description,
                 requirements=[Requirement(**r) for r in requirements],
                 components=[Component(**c) for c in (components or [])],
+                ambiguities=list(dict.fromkeys([*(ambiguities or []), *self._review_ambiguities])),
+                assumptions=list(dict.fromkeys(self._approved_assumptions)),
+                clarifications=list(dict.fromkeys(self._confirmed_clarifications)),
             )
         except ValidationError as exc:
             return {"ok": False, "errors": exc.errors()}
@@ -259,6 +301,17 @@ class AgentSession:
     def _tool_check_sysml(self, sysml_code: str) -> dict[str, Any]:
         syntax_ok, syntax_errors = check_sysml_syntax(sysml_code)
         parsed = parse_sysml_code(sysml_code)
+        provenance_text = "\n".join([
+            self._source_specification,
+            *self._confirmed_clarifications,
+            *(self.input1.clarifications if self.input1 is not None else []),
+        ])
+        numeric_claims = find_ungrounded_numeric_claims(
+            sysml_code,
+            provenance_text,
+            self.input1.components if self.input1 is not None else [],
+            self.input1.assumptions if self.input1 is not None else [],
+        )
         missing: list[str] = []
         recall = 100.0
         if self.input1 is not None:
@@ -283,9 +336,12 @@ class AgentSession:
         self.sysml_code = sysml_code
         self.last_syntax_ok = syntax_ok
         self.last_satisfy_recall = recall
+        self.last_ungrounded_numeric_claims = numeric_claims
         return {
             "syntax_ok": syntax_ok,
             "syntax_errors": syntax_errors,
+            "grounding_ok": not numeric_claims,
+            "ungrounded_numeric_claims": numeric_claims,
             "satisfy_recall_pct": recall,
             "missing_req_ids": missing,
             "parsed_summary": {
@@ -322,13 +378,38 @@ class AgentSession:
         if not (2 <= len(diagrams) <= 4):
             return {"ok": False, "error": f"Le rapport doit contenir entre 2 et 4 diagrammes (reçu: {len(diagrams)})."}
 
+        provenance_text = "\n".join([
+            self._source_specification,
+            *self._confirmed_clarifications,
+            *self.input1.clarifications,
+        ])
+        ungrounded_claims = find_ungrounded_numeric_claims(
+            self.sysml_code,
+            provenance_text,
+            self.input1.components,
+            self.input1.assumptions,
+        )
+        self.last_ungrounded_numeric_claims = ungrounded_claims
+        if ungrounded_claims:
+            claim_text = "; ".join(
+                f"{claim['component']}.{claim['attribute']}={claim['value']}"
+                for claim in ungrounded_claims
+            )
+            return {
+                "ok": False,
+                "error": (
+                    f"Valeurs numériques non justifiées : {claim_text}. "
+                    "Ajoutez une preuve source ou obtenez l'accord explicite de l'utilisateur pour une hypothèse."
+                ),
+            }
+
         parsed = parse_sysml_code(self.sysml_code)
 
         # Guard A: physics-SysML consistency — SysML mass attributes must match compute_physics
         declared_mass = float(self.last_physics.get("total_mass_kg") or 0.0)
         if declared_mass > 0.0:
             parsed_mass = sum(
-                float(p.get("mass_kg", 0.0)) for p in parsed.parts
+                float(p.get("mass_kg") or 0.0) for p in parsed.parts
             )
             if parsed_mass < 1.0 and abs(parsed_mass - declared_mass) > 1.0:
                 return {
@@ -412,6 +493,8 @@ class AgentSession:
             alerts.append({"title": "Point d'arbitrage", "text": str(amb)})
         for warn in (self.input1.assumptions or []):
             alerts.append({"title": "Hypothèse retenue", "text": str(warn)})
+        for answer in (self.input1.clarifications or []):
+            alerts.append({"title": "Clarification utilisateur", "text": str(answer)})
 
         canonical = {
             "title": f"{self.input1.project_name} (v{self.input1.version})",
@@ -462,8 +545,70 @@ class AgentSession:
             label = doc_name or "document_joint.pdf"
             parts_text = f"{parts_text}\n\n[Contenu extrait de {label}]:\n{attached_text.strip()}"
 
+        if self._agent_question_pending:
+            self._confirmed_clarifications.append(parts_text)
+            self._agent_question_pending = False
+
         self.contents.append({"role": "user", "parts": [{"text": parts_text}]})
         prev_pdf = self.last_pdf_filename
+
+        if self.input1 is None and not self._specification_review_complete:
+            if not self._source_specification:
+                self._source_specification = parts_text
+            elif self._pending_gaps:
+                self._clarification_answers.append(parts_text)
+
+            review = review_specification(
+                self._get_client(),
+                self._source_specification,
+                pending_gaps=self._pending_gaps,
+                clarification_answers=tuple(self._clarification_answers),
+            )
+            self._pending_gaps = review.blocking_gaps
+            self._review_ambiguities = list(dict.fromkeys([
+                *self._review_ambiguities,
+                *review.non_blocking_gaps,
+            ]))
+            self._approved_assumptions = list(dict.fromkeys([
+                *self._approved_assumptions,
+                *review.approved_assumptions,
+            ]))
+            if self._pending_gaps:
+                question_lines = [
+                    "Avant de poursuivre, j’ai besoin de clarifier les points qui affectent le modèle demandé :"
+                ]
+                for index, gap in enumerate(self._pending_gaps, start=1):
+                    question_lines.append(f"{index}. {gap['topic']} — {gap['reason']}\n   {gap['question']}")
+                question_lines.append(
+                    "Si vous ne connaissez pas une valeur, dites-le. Vous pouvez aussi demander une proposition; elle restera une hypothèse tant que vous ne l'aurez pas explicitement approuvée."
+                )
+                question = "\n".join(question_lines)
+                self.contents.append({"role": "model", "parts": [{"text": question}]})
+                self._review_trace = {
+                    "tool": "specification_gap_review",
+                    "status": "waiting_for_user",
+                    "gaps": list(self._pending_gaps),
+                }
+                return SessionReply(
+                    session_id=self.session_id,
+                    reply_text=question,
+                    waiting_for_user=True,
+                    input1_version=self.input1.version if self.input1 else None,
+                    tool_trace=[self._review_trace],
+                )
+            if self._pending_gaps == () and self._clarification_answers:
+                self._confirmed_clarifications = list(dict.fromkeys([
+                    *self._confirmed_clarifications,
+                    *self._clarification_answers,
+                ]))
+            self._review_trace = {
+                "tool": "specification_gap_review",
+                "status": "complete",
+                "blocking_gaps": 0,
+                "non_blocking_gaps": len(self._review_ambiguities),
+                "approved_assumptions": len(self._approved_assumptions),
+            }
+            self._specification_review_complete = True
 
         handlers = {
             "save_input1": self._tool_save_input1,
@@ -474,13 +619,25 @@ class AgentSession:
         }
         loop_res: AgentLoopResult = run_agent_loop(
             client=self._get_client(),
-            system_prompt=SYSTEM_PROMPT,
+            system_prompt=(
+                SYSTEM_PROMPT
+                + "\n\nRésultat de la revue préalable :\n"
+                + json.dumps(
+                    {
+                        "non_blocking_gaps": self._review_ambiguities,
+                        "approved_assumptions": self._approved_assumptions,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\nConserve ces arbitrages dans Input1. Toute hypothèse acceptée doit rester visible dans le rapport."
+            ),
             contents=self.contents,
             tools=TOOL_DECLARATIONS,
             tool_handlers=handlers,
             max_steps=max_steps,
         )
         self.contents = loop_res.contents
+        self._agent_question_pending = loop_res.waiting_for_user
 
         new_pdf = self.last_pdf_filename if self.last_pdf_filename != prev_pdf else None
         pdf_url = f"/api/chat/pdf/{new_pdf}" if new_pdf else None
@@ -491,5 +648,5 @@ class AgentSession:
             pdf_filename=new_pdf,
             pdf_url=pdf_url,
             input1_version=self.input1.version if self.input1 else None,
-            tool_trace=loop_res.tool_trace,
+            tool_trace=([self._review_trace] if self._review_trace else []) + loop_res.tool_trace,
         )

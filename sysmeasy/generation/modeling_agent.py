@@ -55,6 +55,7 @@ def generate_with_repair(
 ) -> tuple[str, int]:
     """Generate SysML v2 code and optionally invoke a repair callback on syntax errors."""
     code = render_sysml_from_input1(input1_payload, template_name=template_name)
+    content = input1_payload.get("content", input1_payload)
     for attempt in range(1, max_attempts + 1):
         ok, diagnostics = validator_fn(code)
         if ok:

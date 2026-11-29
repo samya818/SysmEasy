@@ -23,6 +23,9 @@ def test_chat_api_clarification_and_reset():
     mock_client = _MockGeminiClient(
         [
             AgentTurnResponse(
+                text='{"blocking_gaps": [], "non_blocking_gaps": [], "approved_assumptions": []}',
+            ),
+            AgentTurnResponse(
                 text="",
                 tool_calls=[ToolCall(name="ask_user", args={"question": "Quelle tension nominale ?"})],
                 raw_parts=[{"functionCall": {"name": "ask_user", "args": {"question": "Quelle tension nominale ?"}}}],

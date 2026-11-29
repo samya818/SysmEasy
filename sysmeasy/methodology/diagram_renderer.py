@@ -120,8 +120,8 @@ def parse_sysml_code(sysml_code: str) -> ParsedSysML:
         ports = re.findall(r"(in|out|inout)\s+port\s+(\w+)\s*:\s*(\w+)\s*;", body)
         parsed.parts.append({
             "name": pname,
-            "mass_kg": float(mass_m.group(1)) if mass_m else 0.0,
-            "power_w": float(power_m.group(1)) if power_m else 0.0,
+            "mass_kg": float(mass_m.group(1)) if mass_m else None,
+            "power_w": float(power_m.group(1)) if power_m else None,
             "ports": [{"direction": d, "name": n, "type": t} for d, n, t in ports],
         })
 
@@ -204,6 +204,13 @@ def _alias(name: str, fallback: str = "node") -> str:
     return slug
 
 
+def _sum_if_complete(parts: list[dict[str, Any]], attribute: str) -> float | None:
+    values = [part[attribute] for part in parts]
+    if not values or any(value is None for value in values):
+        return None
+    return sum(float(value) for value in values)
+
+
 def _encode_plantuml(source: str) -> str:
     compressed = zlib.compress(source.encode("utf-8"), 9)[2:-4]
     out: list[str] = []
@@ -268,26 +275,28 @@ def build_plantuml_source(
         return "\n".join(lines)
 
     if diagram_type == "par":
-        total_mass = sum(p["mass_kg"] for p in model.parts)
-        total_power = sum(p["power_w"] for p in model.parts)
+        total_mass = _sum_if_complete(model.parts, "mass_kg")
+        total_power = _sum_if_complete(model.parts, "power_w")
         lines = [
             "@startuml",
             f"title Constraint & Budget View - {proj}",
             _THEME_HEADER,
             'package "Budgets extraits du code SysML v2" {',
             f'  object "PowerBudget & Bilan" as total {{',
-            f"    Somme mass_kg = {total_mass:.2f} kg",
-            f"    Somme power_w = {total_power:.1f} W",
+            f"    Somme mass_kg = {total_mass:.2f} kg" if total_mass is not None else "    Somme mass_kg = non spécifiée",
+            f"    Somme power_w = {total_power:.1f} W" if total_power is not None else "    Somme power_w = non spécifiée",
         ]
         for k, v in model.power_budget.items():
             lines.append(f"    {k} = {v}")
         lines.extend(["  }", "}"])
         for idx, p in enumerate(model.parts):
             al = _alias(p["name"], f"P{idx}")
+            mass_text = f"{p['mass_kg']} kg" if p["mass_kg"] is not None else "non spécifiée"
+            power_text = f"{p['power_w']} W" if p["power_w"] is not None else "non spécifiée"
             lines.extend([
                 f'object "{_safe(p["name"])}" as {al} {{',
-                f"  mass_kg = {p['mass_kg']}",
-                f"  power_w = {p['power_w']}",
+                f"  mass_kg = {mass_text}",
+                f"  power_w = {power_text}",
                 "}",
                 f"{al} ..> total : contribue",
             ])
@@ -295,10 +304,17 @@ def build_plantuml_source(
         return "\n".join(lines)
 
     # Default / IBD (Interconnection View): strictly reflects `part def`, `port`, and `connect` in sysml_code
-    total_mass = sum(p["mass_kg"] for p in model.parts)
-    total_power = sum(p["power_w"] for p in model.parts)
-    title_line = f"Interconnection View (IBD) - {proj}\\nMasse (part def) : {total_mass:.1f} kg | Puissance : {total_power:.0f} W"
-    if model.power_budget.get("bus_voltage_v") and model.power_budget.get("battery_capacity_ah") and total_power > 0:
+    total_mass = _sum_if_complete(model.parts, "mass_kg")
+    total_power = _sum_if_complete(model.parts, "power_w")
+    mass_text = f"{total_mass:.1f} kg" if total_mass is not None else "non spécifiée"
+    power_text = f"{total_power:.0f} W" if total_power is not None else "non spécifiée"
+    title_line = f"Interconnection View (IBD) - {proj}\\nMasse (part def) : {mass_text} | Puissance : {power_text}"
+    if (
+        model.power_budget.get("bus_voltage_v")
+        and model.power_budget.get("battery_capacity_ah")
+        and total_power is not None
+        and total_power > 0
+    ):
         dod = model.power_budget.get("dod", 0.85)
         auto_min = (model.power_budget["bus_voltage_v"] * model.power_budget["battery_capacity_ah"] * dod / total_power) * 60.0
         title_line += f" | Autonomie : {auto_min:.0f} min"
@@ -317,7 +333,9 @@ def build_plantuml_source(
         part_aliases[pname] = al
         part_aliases[pname.lower()] = al
         ports_txt = ", ".join(f"{pt['direction']} {pt['name']}:{pt['type']}" for pt in p["ports"][:3])
-        body = f"{_safe(pname)}\\n{p['mass_kg']} kg | {p['power_w']} W"
+        mass_text = f"{p['mass_kg']} kg" if p["mass_kg"] is not None else "masse non spécifiée"
+        power_text = f"{p['power_w']} W" if p["power_w"] is not None else "puissance non spécifiée"
+        body = f"{_safe(pname)}\\n{mass_text} | {power_text}"
         if ports_txt:
             body += f"\\n[{ports_txt}]"
         lines.append(f'  rectangle "{body}" as {al} <<part def>>')

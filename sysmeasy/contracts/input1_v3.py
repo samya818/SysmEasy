@@ -30,6 +30,7 @@ class Input1(BaseModel):
     components: list[Component] = Field(default_factory=list)
     ambiguities: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
+    clarifications: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def ids_uniques(self) -> "Input1":

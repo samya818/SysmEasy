@@ -53,6 +53,7 @@ def test_chat_pdf_alerts_single_source_of_truth(tmp_path):
     from sysmeasy.contracts.input1_v3 import Component, Input1, Requirement
 
     session = AgentSession(output_dir=str(tmp_path), session_id="test_align_001")
+    session._source_specification = "Comp1 : masse 1.0 kg; Comp2 : masse 2.0 kg."
     session.input1 = Input1(
         version="1.0",
         project_name="TestAlignSystem",
