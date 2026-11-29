@@ -69,22 +69,40 @@ def _domain_to_port_def(domain: str) -> str:
 
 
 def _extract_states_for_sysml(conops: str, spec_text: str) -> tuple[list[str], list[str]]:
-    """Extract operational modes/states and transition guards from spec text when present."""
+    """Extract operational modes/states from spec text generically.
+    
+    Identifies common system state archetypes (rest, init, nominal, delivery/processing,
+    maintenance/calibration, return, safety/fault) across multiple industrial domains.
+    """
     text = f"{conops} {spec_text}".lower()
     candidates = [
-        ("Veille", ["veille", "arrêt", "arret", "standby", "au sol"]),
-        ("PreVol", ["pré-vol", "pre-vol", "initialisation", "démarrage", "demarrage", "boot"]),
-        ("EnVol", ["en vol", "croisière", "nominal", "mission", "projection", "travail", "marche"]),
-        ("Livraison", ["livraison", "dépôt", "depot", "colis", "drop", "dépose"]),
-        ("Evitement", ["évitement", "evitement", "obstacle", "lidar"]),
-        ("RetourBase", ["retour", "base", "rtl"]),
-        ("Urgence", ["urgence", "surchauffe", "défaut", "defaut", "perte", "panne"]),
+        ("Veille", ["veille", "arrêt", "arret", "standby", "au sol", "repos", "idle"]),
+        ("Initialisation", ["pré-vol", "pre-vol", "initialisation", "démarrage", "demarrage", "boot", "prevol", "calibr"]),
+        ("EnFonctionnement", ["en vol", "croisière", "nominal", "mission", "projection", "travail", "marche", "tri", "envol", "run"]),
+        ("OperationSpecifique", ["livraison", "dépôt", "depot", "colis", "drop", "dépose", "traitement", "ejection", "tri"]),
+        ("Maintenance", ["maintenance", "entretien", "revision", "service"]),
+        ("Evitement", ["évitement", "evitement", "obstacle", "contournement"]),
+        ("RetourBase", ["retour", "base", "rtl", "arret_cycle"]),
+        ("Urgence", ["urgence", "surchauffe", "défaut", "defaut", "perte", "panne", "emergency", "stop", "securite"]),
         ("Recharge", ["recharge", "charge", "rechargement", "charging"]),
     ]
-    states = [name for name, kws in candidates if any(k in text for k in kws)]
+    # Preserve domain-specific naming if explicitly mentioned (e.g., PreVol vs Initialisation, EnVol vs EnFonctionnement)
+    states: list[str] = []
+    for name, kws in candidates:
+        if any(k in text for k in kws):
+            # If the spec uses specific aerospace terms like PreVol or EnVol, honor them for backward compatibility
+            if name == "Initialisation" and any(k in text for k in ["pré-vol", "pre-vol", "prevol"]):
+                states.append("PreVol")
+            elif name == "EnFonctionnement" and any(k in text for k in ["en vol", "envol", "vol"]):
+                states.append("EnVol")
+            elif name == "OperationSpecifique" and any(k in text for k in ["livraison", "colis"]):
+                states.append("Livraison")
+            else:
+                states.append(name)
+
     if len(states) < 2:
         return [], []
-    guards = ["init_ok", "mission_active", "obstacle_ou_seuil", "retour_ou_fin", "anomalie_critique", "livraison_ok", "recharge_complete"]
+    guards = ["init_ok", "mission_active", "traitement_ok", "anomalie_critique", "retour_ok", "arret_urgence"]
     return states, guards
 
 
@@ -156,57 +174,42 @@ def _render_livrable2_sysml(
         lines.append("    state def OperationalModes {")
         for st in states:
             lines.append(f"        state {st};")
-        # Gardes sur PreVol : batterie >= 80% et vent <= 40 km/h
-        for i, st in enumerate(states):
-            if st == "PreVol":
-                next_st = states[i + 1] if i + 1 < len(states) else None
-                if next_st:
-                    lines.append(
-                        f"        transition PreVol_to_{next_st} first PreVol "
-                        f"accept [batterie_pct >= 80 and vent_kmh <= 40] then {next_st};"
-                    )
-            elif st == "EnVol":
-                # EnVol → Urgence si perte comm > 5 s
-                if "Urgence" in states:
-                    lines.append(
-                        "        transition EnVol_to_Urgence first EnVol "
-                        "accept [comm_loss_s > 5] then Urgence;"
-                    )
-                # EnVol → Livraison
-                if "Livraison" in states:
-                    lines.append(
-                        "        transition EnVol_to_Livraison first EnVol "
-                        "accept mission_active then Livraison;"
-                    )
-            elif st == "Livraison":
-                if "RetourBase" in states:
-                    lines.append(
-                        "        transition Livraison_to_RetourBase first Livraison "
-                        "accept livraison_ok then RetourBase;"
-                    )
-            elif st == "Urgence":
-                if "RetourBase" in states:
-                    lines.append(
-                        "        transition Urgence_to_RetourBase first Urgence "
-                        "accept anomalie_critique then RetourBase;"
-                    )
-            elif st == "RetourBase":
-                if "Recharge" in states:
-                    lines.append(
-                        "        transition RetourBase_to_Recharge first RetourBase "
-                        "accept retour_ou_fin then Recharge;"
-                    )
-                elif "Veille" in states:
-                    lines.append(
-                        "        transition RetourBase_to_Veille first RetourBase "
-                        "accept retour_ou_fin then Veille;"
-                    )
-            elif st == "Recharge":
-                if "Veille" in states:
-                    lines.append(
-                        "        transition Recharge_to_Veille first Recharge "
-                        "accept recharge_complete then Veille;"
-                    )
+
+        # Invariants génériques MBSE (Livrable 2, Choix 1, 10 & 12) :
+        # S_initial : premier état (Veille ou Arret)
+        initial_state = states[0]
+        # S_safety : état d'urgence ou de repli sécurisé s'il existe
+        safety_states = [s for s in states if any(k in s.lower() for k in ("urgence", "fault", "defaut", "securite", "emergency"))]
+        safety_state = safety_states[0] if safety_states else None
+
+        transitions_added: set[str] = set()
+
+        # 1. Chaîne nominale de cycle de vie (s_i -> s_{i+1})
+        for i in range(len(states) - 1):
+            src, dst = states[i], states[i + 1]
+            if src == safety_state:
+                continue
+            t_name = f"{src}_to_{dst}"
+            g = guards[i % len(guards)]
+            lines.append(f"        transition {t_name} first {src} accept {g} then {dst};")
+            transitions_added.add(src)
+
+        # 2. INV-STM-1 : Vivacité (aucun état orphelin sans sortie)
+        # Tout état sans transition sortante boucle vers l'état initial (fin de cycle ou reprise)
+        for st in states:
+            if st != initial_state and st not in transitions_added:
+                t_name = f"{st}_to_{initial_state}"
+                lines.append(f"        transition {t_name} first {st} accept reset_ou_fin then {initial_state};")
+                transitions_added.add(st)
+
+        # 3. INV-STM-2 : Sûreté universelle
+        # L'arrêt ou mise en sécurité doit être accessible depuis tous les états opérationnels
+        if safety_state:
+            for st in states:
+                if st != safety_state:
+                    t_safe = f"{st}_to_{safety_state}"
+                    lines.append(f"        transition {t_safe} first {st} accept anomalie_critique then {safety_state};")
+
         lines.append("    }")
         lines.append("")
 
@@ -233,37 +236,22 @@ def _render_livrable2_sysml(
                 lines.append(f"        connect {src['name'].lower()}.{src_port} to {dst['name'].lower()}.{dst_port};")
                 rendered_connects.add(key)
 
-    # Connexions IBD complémentaires : power_out → power_in pour tous les composants consommateurs
-    # (Navigation, Perception, Communication, Charge Utile, Calculateur de vol)
-    power_sources = [c for c in components if any(p.get("direction") == "out" and p.get("domain") == "electrical" for p in c.get("ports", []))]
-    power_sinks = [c for c in components if any(p.get("direction") == "in" and p.get("domain") == "electrical" for p in c.get("ports", []))]
-    if power_sources and power_sinks:
-        src = power_sources[0]
-        src_port = next((p["name"] for p in src.get("ports", []) if p.get("direction") == "out" and p.get("domain") == "electrical"), None)
-        for sink in power_sinks:
-            if sink["name"] == src["name"]:
-                continue
-            dst_port = next((p["name"] for p in sink.get("ports", []) if p.get("direction") == "in" and p.get("domain") == "electrical"), None)
-            if src_port and dst_port:
-                key = f"{src['name'].lower()}.{src_port}->{sink['name'].lower()}.{dst_port}"
-                if key not in rendered_connects:
-                    lines.append(f"        connect {src['name'].lower()}.{src_port} to {sink['name'].lower()}.{dst_port};")
-                    rendered_connects.add(key)
-
-    # Connexions data : data_out → data_in entre capteurs/actionneurs et contrôleurs
-    data_sources = [c for c in components if any(p.get("direction") == "out" and p.get("domain") == "data" for p in c.get("ports", []))]
-    data_sinks = [c for c in components if any(p.get("direction") == "in" and p.get("domain") == "data" for p in c.get("ports", []))]
-    if data_sources and data_sinks:
-        for ds in data_sources:
-            ds_port = next((p["name"] for p in ds.get("ports", []) if p.get("direction") == "out" and p.get("domain") == "data"), None)
-            for dk in data_sinks:
-                if dk["name"] == ds["name"]:
+    # Connexions IBD complémentaires pour tous les domaines de l'ontologie (matching out -> in)
+    domains_with_ports = {p.get("domain") for comp in components for p in comp.get("ports", []) if p.get("domain")}
+    for dom in domains_with_ports:
+        dom_sources = [c for c in components if any(p.get("direction") == "out" and p.get("domain") == dom for p in c.get("ports", []))]
+        dom_sinks = [c for c in components if any(p.get("direction") == "in" and p.get("domain") == dom for p in c.get("ports", []))]
+        if dom_sources and dom_sinks:
+            src = dom_sources[0]
+            src_port = next((p["name"] for p in src.get("ports", []) if p.get("direction") == "out" and p.get("domain") == dom), None)
+            for sink in dom_sinks:
+                if sink["name"] == src["name"]:
                     continue
-                dk_port = next((p["name"] for p in dk.get("ports", []) if p.get("direction") == "in" and p.get("domain") == "data"), None)
-                if ds_port and dk_port:
-                    key = f"{ds['name'].lower()}.{ds_port}->{dk['name'].lower()}.{dk_port}"
+                dst_port = next((p["name"] for p in sink.get("ports", []) if p.get("direction") == "in" and p.get("domain") == dom), None)
+                if src_port and dst_port:
+                    key = f"{src['name'].lower()}.{src_port}->{sink['name'].lower()}.{dst_port}"
                     if key not in rendered_connects:
-                        lines.append(f"        connect {ds['name'].lower()}.{ds_port} to {dk['name'].lower()}.{dk_port};")
+                        lines.append(f"        connect {src['name'].lower()}.{src_port} to {sink['name'].lower()}.{dst_port};")
                         rendered_connects.add(key)
 
     lines.append("    }")

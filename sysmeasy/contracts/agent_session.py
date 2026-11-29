@@ -407,13 +407,19 @@ class AgentSession:
         slug = re.sub(r"[^a-z0-9]+", "_", self.input1.project_name.lower()).strip("_") or "systeme"
         pdf_filename = f"rapport_{slug}_v{self.input1.version.replace('.', '_')}_{self.session_id[:6]}.pdf"
         pdf_path = os.path.join(self.output_dir, pdf_filename)
+        alerts = []
+        for amb in (self.input1.ambiguities or []):
+            alerts.append({"title": "Point d'arbitrage", "text": str(amb)})
+        for warn in (self.input1.assumptions or []):
+            alerts.append({"title": "Hypothèse retenue", "text": str(warn)})
+
         canonical = {
             "title": f"{self.input1.project_name} (v{self.input1.version})",
             "conops": self.input1.description,
             "sysml_code": self.sysml_code,
             "diagrams": rendered,
             "ebom": [],
-            "metier": {"alerts": []},
+            "metier": {"alerts": alerts},
             "v2_pipeline": {
                 "physics": self.last_physics,
                 "satisfy_recall_pct": self.last_satisfy_recall,

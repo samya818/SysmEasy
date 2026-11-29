@@ -188,6 +188,28 @@
                 .replace(/"/g, "&quot;");
         }
 
+        function renderMarkdownToHtml(raw) {
+            if (!raw) return "";
+            let safe = escapeHtml(raw);
+            // Headers: ### Title -> <h4 class="font-bold text-slate-900 mt-2 mb-1">...</h4>
+            safe = safe.replace(/^###\s+(.+)$/gm, '<h4 class="font-bold text-slate-900 text-xs sm:text-sm mt-2 mb-1">$1</h4>');
+            safe = safe.replace(/^##\s+(.+)$/gm, '<h3 class="font-bold text-slate-900 text-sm sm:text-base mt-2.5 mb-1">$1</h3>');
+            // Bold: **text**
+            safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>');
+            // Italic: *text*
+            safe = safe.replace(/\*([^*]+)\*/g, '<em class="italic">$1</em>');
+            // Inline code: `code`
+            safe = safe.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[11px] text-blue-700">$1</code>');
+            // Bullet list: - item or * item
+            safe = safe.replace(/^[-*•]\s+(.+)$/gm, '<li class="ml-4 list-disc">$1</li>');
+            // Numbered list: 1. item
+            safe = safe.replace(/^(\d+)\.\s+(.+)$/gm, '<li class="ml-4 list-decimal">$2</li>');
+            // Paragraph breaks
+            safe = safe.replace(/\n\n+/g, '<div class="h-2"></div>');
+            safe = safe.replace(/\n/g, '<br/>');
+            return safe;
+        }
+
         function handleFileSelected(event) {
             const file = event.target.files?.[0];
             if (!file) return;
@@ -299,7 +321,7 @@
             div.innerHTML = `
                 <div class="max-w-[90%] sm:max-w-[82%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-4 py-3 text-xs sm:text-sm text-slate-800 shadow-sm">
                     ${clarifyBadge}
-                    <div class="whitespace-pre-wrap leading-relaxed">${escapeHtml(data.reply_text)}</div>
+                    <div class="leading-relaxed space-y-1">${renderMarkdownToHtml(data.reply_text)}</div>
                     ${pdfCard}
                 </div>`;
             list.appendChild(div);

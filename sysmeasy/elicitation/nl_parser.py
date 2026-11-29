@@ -8,13 +8,27 @@ JCS-sealed INPUT 1 contract.
 from __future__ import annotations
 
 import json
+import os
 import re
 import unicodedata
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from sysmeasy.contracts.jcs_seal import canonical_sha256
 from sysmeasy.contracts.llm_provider import LLMProvider, detect_env_llm_provider
+from sysmeasy.elicitation.text_normalizer import normalize_specification_text
+
+_ONTOLOGY_PATH = Path(__file__).resolve().parent / "domain_ontology.json"
+
+
+def load_domain_ontology() -> dict[str, Any]:
+    if _ONTOLOGY_PATH.is_file():
+        try:
+            return json.loads(_ONTOLOGY_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
 
 _REQ_LINE_RE = re.compile(
     r"[-*•]?\s*(REQ-\d+)\s*[:\-–]\s*(.+?)\s*(?:$|(?=\n))",
@@ -170,26 +184,51 @@ def _is_non_component_clause(clean_label: str, specs: str) -> bool:
 def _infer_ports_and_category(label: str, specs: str) -> tuple[str, list[dict[str, str]]]:
     txt = f"{label} {specs}".lower()
     ports: list[dict[str, str]] = []
-    if any(k in txt for k in ["batterie", "battery", "pack", "alimentation", "énergie", "energie", "lipo", "lifepo4"]):
+    ontology = load_domain_ontology()
+
+    # Electrical
+    if any(k in txt for k in ["batterie", "battery", "pack", "alimentation", "secteur", "400v", "230v", "lipo", "lifepo4"]):
         ports.append({"name": "power_out", "direction": "out", "domain": "electrical", "unit": "V"})
-    if any(k in txt for k in ["calculateur", "jetson", "ecu", "controller", "contrôle", "controle", "connectivité", "navigation", "communication", "télémétrie"]):
+    elif any(k in txt for k in ["moteur", "pompe", "actionneur", "calculateur", "jetson", "ecu", "contrôleur", "controller", "capteur", "lidar", "caméra"]):
         ports.append({"name": "power_in", "direction": "in", "domain": "electrical", "unit": "V"})
-        ports.append({"name": "data_in", "direction": "in", "domain": "data", "unit": "Mbps"})
+
+    # Pneumatic
+    pneu_kws = ontology.get("pneumatic", {}).get("keywords", ["bar", "air comprimé", "pneumatique", "vérin", "ejecteur"])
+    if any(k in txt for k in pneu_kws):
+        if any(k in txt for k in ["compresseur", "arrivée", "source"]):
+            ports.append({"name": "air_out", "direction": "out", "domain": "pneumatic", "unit": "bar"})
+        else:
+            ports.append({"name": "air_in", "direction": "in", "domain": "pneumatic", "unit": "bar"})
+
+    # Material flow (pièces, colis, bac, évacuation)
+    mat_kws = ontology.get("material", {}).get("keywords", ["colis", "évacuation", "convoyeur", "tri", "bac", "matière"])
+    if any(k in txt for k in mat_kws):
+        if any(k in txt for k in ["convoyeur", "entrée", "alimentation_bac"]):
+            ports.append({"name": "mat_out", "direction": "out", "domain": "material", "unit": "item"})
+        else:
+            ports.append({"name": "mat_in", "direction": "in", "domain": "material", "unit": "item"})
+
+    # Data
+    if any(k in txt for k in ["calculateur", "jetson", "ecu", "controller", "contrôle", "controle", "navigation", "communication", "télémétrie"]):
+        ports.append({"name": "data_in", "direction": "in", "domain": "data", "unit": "signal"})
         return "controller", ports
-    if any(k in txt for k in ["lidar", "caméra", "camera", "sensor", "capteur", "optique", "charge utile", "gnss", "gps"]):
-        ports.append({"name": "power_in", "direction": "in", "domain": "electrical", "unit": "V"})
-        ports.append({"name": "data_out", "direction": "out", "domain": "data", "unit": "Mbps"})
+    if any(k in txt for k in ["lidar", "caméra", "camera", "sensor", "capteur", "optique", "gnss", "gps"]):
+        ports.append({"name": "data_out", "direction": "out", "domain": "data", "unit": "signal"})
         return "sensor", ports
-    if any(k in txt for k in ["moteur", "pompe", "motor", "pump", "propulsion", "actionneur", "actuator"]):
-        ports.append({"name": "power_in", "direction": "in", "domain": "electrical", "unit": "V"})
+    if any(k in txt for k in ["moteur", "pompe", "motor", "pump", "propulsion", "actionneur", "actuator", "vérin", "ejecteur"]):
         return "actuator", ports
+
     return "part", ports
 
 
 def _infer_connections(components: list[dict[str, Any]]) -> list[dict[str, str]]:
-    """Build directional IBD flows from matching out -> in ports across components."""
+    """Build directional IBD flows from matching out -> in ports across all domains."""
     conns: list[dict[str, str]] = []
-    for domain, lbl in (("electrical", "Énergie"), ("data", "Données")):
+    ontology = load_domain_ontology()
+    domains_to_check = list(ontology.keys()) if ontology else ["electrical", "data", "pneumatic", "material"]
+
+    for domain in domains_to_check:
+        lbl = ontology.get(domain, {}).get("label", domain.capitalize())
         sources = [c for c in components if any(p.get("direction") == "out" and p.get("domain") == domain for p in c.get("ports", []))]
         sinks = [c for c in components if any(p.get("direction") == "in" and p.get("domain") == domain for p in c.get("ports", []))]
         if sources and sinks:
@@ -339,6 +378,7 @@ def parse_cdc_to_input1(
         from sysmeasy.contracts.llm_provider import detect_env_llm_provider
         provider = detect_env_llm_provider(override_gemini_key=override_gemini_key)
     validate_cdc_payload(prompt)
+    prompt = normalize_specification_text(prompt)
     prompt = _isolate_specification_section(prompt)
     title_match = re.search(r'(?:Robot|Système|Projet|Projecteur|DataShow|Drone|Spécification)[^"\n]*?"([^"]+)"', prompt, re.IGNORECASE)
     if not title_match:

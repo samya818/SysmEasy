@@ -28,6 +28,8 @@ class Input1(BaseModel):
     description: str = Field(min_length=1)
     requirements: list[Requirement] = Field(min_length=1)
     components: list[Component] = Field(default_factory=list)
+    ambiguities: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def ids_uniques(self) -> "Input1":

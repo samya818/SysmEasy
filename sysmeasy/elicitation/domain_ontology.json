@@ -1,0 +1,44 @@
+{
+  "electrical": {
+    "port_type": "PowerPort",
+    "domain": "electrical",
+    "label": "Énergie électrique",
+    "unit": "V",
+    "keywords": ["v", "volt", "w", "watt", "tension", "alimentation", "secteur", "400v", "230v", "triphasé", "monophasé", "batterie", "lipo", "puissance"]
+  },
+  "pneumatic": {
+    "port_type": "PneumaticPort",
+    "domain": "pneumatic",
+    "label": "Énergie pneumatique (Air comprimé)",
+    "unit": "bar",
+    "keywords": ["bar", "air comprimé", "pression", "pneumatique", "vérin", "ejecteur", "distributeur", "compresseur"]
+  },
+  "hydraulic": {
+    "port_type": "HydraulicPort",
+    "domain": "hydraulic",
+    "label": "Énergie hydraulique",
+    "unit": "bar",
+    "keywords": ["hydraulique", "huile", "débit", "pompe", "clapet"]
+  },
+  "material": {
+    "port_type": "MaterialPort",
+    "domain": "material",
+    "label": "Flux matière / Pièces",
+    "unit": "item",
+    "keywords": ["matière", "colis", "flux", "évacuation", "convoyeur", "pièce", "objet", "tri", "bac"]
+  },
+  "thermal": {
+    "port_type": "ThermalPort",
+    "domain": "thermal",
+    "label": "Flux thermique",
+    "unit": "degC",
+    "keywords": ["refroidissement", "chaleur", "dissipation", "radiateur", "ventilateur", "thermique"]
+  },
+  "data": {
+    "port_type": "SignalPort",
+    "domain": "data",
+    "label": "Données & Signaux",
+    "unit": "signal",
+    "keywords": ["data", "bus", "ethernet", "can", "rs485", "signal", "lidar", "caméra", "capteur", "télémétrie", "contrôleur", "commande"]
+  }
+}
