@@ -66,17 +66,28 @@ def test_chat_pdf_alerts_single_source_of_truth(tmp_path):
         ambiguities=["Point 1: tension d'alimentation non précisée.", "Point 2: débit d'air manquant."],
         assumptions=["Hypothèse: rendement supposé 90%."]
     )
-    session.sysml_code = (
+    sysml_code = (
         "package 'TestAlignSystem' {\n"
+        "    port def PowerPort;\n"
+        "    requirement def 'REQ-01' { doc /* Target 1 */ }\n"
         "    part def Comp1 {\n"
         "        attribute mass_kg : Real = 1.0;\n"
+        "        out port p_out : PowerPort;\n"
         "    }\n"
         "    part def Comp2 {\n"
         "        attribute mass_kg : Real = 2.0;\n"
+        "        in port p_in : PowerPort;\n"
         "    }\n"
+        "    part def TestAlign {\n"
+        "        part c1 : Comp1;\n"
+        "        part c2 : Comp2;\n"
+        "        connect c1.p_out to c2.p_in;\n"
+        "    }\n"
+        "    satisfy 'REQ-01' by TestAlign;\n"
         "}"
     )
-    session.last_syntax_ok = True
+    assert session._tool_check_sysml(sysml_code)["all_ok"] is True
+    session.record_review({"verdict": "conforme", "issues": []})
 
     # Call tool_generate_pdf_report directly with 2 valid diagrams
     res = session._tool_generate_pdf_report(

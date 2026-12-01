@@ -14,7 +14,7 @@ Ne réclame pas systématiquement des masses, puissances, tensions ou seuils : s
 N'invente aucune valeur. Pour chaque lacune bloquante, formule une question courte et explique pourquoi la réponse est nécessaire.
 Pour chaque lacune, cite un extrait exact de la source ou d'une réponse utilisateur qui rend ce point pertinent. N'invente pas de citation.
 Une lacune non bloquante peut être signalée sans interrompre le travail.
-Si l'utilisateur répond qu'il ne connaît pas la valeur, ne considère pas cela comme une autorisation d'estimer. Une hypothèse n'est acceptée que si l'utilisateur l'autorise explicitement; dans ce cas, cite exactement ses mots d'autorisation.
+Si l'utilisateur répond qu'il ne connaît pas la valeur, ne considère pas cela comme une autorisation d'estimer : retire ce point des lacunes bloquantes et place-le dans non_blocking_gaps comme valeur inconnue à ne pas inventer (ne repose pas la question). Une hypothèse n'est acceptée que si l'utilisateur l'autorise explicitement; dans ce cas, cite exactement ses mots d'autorisation.
 Si l'utilisateur demande une proposition, tu peux suggérer une valeur explicitement provisoire et poser une question d'approbation. Ne l'enregistre jamais comme hypothèse approuvée avant une réponse utilisateur qui confirme cette proposition. Une hypothèse approuvée doit nommer le composant, l'attribut SysML, la valeur et l'unité.
 Retourne uniquement un objet JSON conforme à cette structure :
 {
@@ -22,7 +22,7 @@ Retourne uniquement un objet JSON conforme à cette structure :
   "non_blocking_gaps": [{"gap": "...", "source_evidence": "..."}],
   "approved_assumptions": [{"assumption": "...", "user_approval_quote": "..."}]
 }
-Si une réponse précédente ne résout pas la lacune et n'autorise pas explicitement une hypothèse, repose la question. Si aucune question ne reste, retourne une liste blocking_gaps vide.
+Si une réponse précédente ne traite pas du tout la lacune, repose la question. Si aucune question ne reste, retourne une liste blocking_gaps vide.
 Ne produis aucun nombre estimé sauf si l'utilisateur a explicitement demandé une proposition; toute proposition doit rester bloquante jusqu'à son approbation."""
 
 
@@ -71,8 +71,12 @@ def _validate_review_response(
     specification: str,
     clarification_answers: tuple[str, ...],
 ) -> SpecificationGapReview:
+    text = (response_text or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        text = text[4:] if text.lower().startswith("json") else text
     try:
-        data = json.loads(response_text)
+        data = json.loads(text)
     except (TypeError, json.JSONDecodeError) as exc:
         raise _InvalidReviewFormatError("Réponse JSON invalide de l'agent de revue des lacunes.") from exc
     if not isinstance(data, dict):
@@ -166,7 +170,7 @@ def review_specification(
 
     try:
         return _validate_review_response(response.text, specification, clarification_answers)
-    except (_InvalidEvidenceError, _InvalidReviewFormatError) as first_error:
+    except SpecificationGapReviewError as first_error:
         retry_request = {
             **request,
             "previous_response": response.text,
@@ -182,7 +186,7 @@ def review_specification(
             raise SpecificationGapReviewError("L'agent de revue ne doit pas appeler d'outil.")
         try:
             return _validate_review_response(retry_response.text, specification, clarification_answers)
-        except (_InvalidEvidenceError, _InvalidReviewFormatError) as retry_error:
+        except SpecificationGapReviewError as retry_error:
             raise SpecificationGapReviewError(
                 "La revue reste invalide après une tentative de correction "
                 f"({retry_error})"

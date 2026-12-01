@@ -37,6 +37,7 @@ from sysmeasy.contracts.llm_provider import _load_dotenv, set_gemini_api_key
 from sysmeasy.elicitation.nl_parser import is_structured_cdc
 from sysmeasy.livrable2_pipeline import run_livrable2_pipeline
 from sysmeasy.methodology import render_selected_diagrams, select_diagrams
+from sysmeasy.verification.semantic_checks import check_model_semantics
 
 DYNAMIC_REPORTS: dict[str, dict] = {}
 AGENT_SESSIONS: dict[str, AgentSession] = {}
@@ -53,8 +54,8 @@ def _prune_cache(cache_dict: dict):
 
 app = FastAPI(
     title="SysmEasy - Studio d'Ingénierie Système SysML v2",
-    description="Plateforme de formalisation MBSE et de vérification d'invariants formels",
-    version="2.5.0"
+    description="Assistant multi-agents de modélisation SysML v2 (orchestrateur + agents spécialisés)",
+    version="3.0.0"
 )
 
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -152,7 +153,15 @@ async def test_plm_connection(req: PLMConfigRequest):
 
 @app.get("/api/plm/export-payload/{model_key}")
 async def export_plm_payload(model_key: str):
-    """Génère et télécharge le payload d'interopérabilité officiel OMG SysML v2 / OSLC pour import PLM."""
+    """Exporte en JSON-LD les éléments réellement présents dans un modèle généré (aucun PLM réel n'est contacté)."""
+    report = DYNAMIC_REPORTS.get(model_key)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Aucun modèle généré pour cette clé : rien à exporter.")
+    from sysmeasy.verification.sysml_model import parse_model
+
+    sysml_code = report.get("sysml_code", "")
+    model = parse_model(sysml_code)
+    v2 = report.get("v2_pipeline", {})
     payload = {
         "@context": {
             "oslc": "http://open-services.net/ns/core#",
@@ -167,21 +176,14 @@ async def export_plm_payload(model_key: str):
         "source": "Système Multi-Agents IA — ENSAM Meknès",
         "interoperabilityStandard": "OMG Systems Modeling API & Services 1.0 (Beta)",
         "elements": [
-            {
-                "@type": "sysml:PartUsage",
-                "name": "powerSystem" if model_key == "battery" else "motor",
-                "status": "EBOM_APPROVED",
-                "plmMapping": "Part_Design_Master"
-            },
-            {
-                "@type": "sysml:PartUsage",
-                "name": "battery" if model_key == "battery" else "shaft",
-                "status": "EBOM_APPROVED",
-                "plmMapping": "Part_Manufactured"
-            }
+            {"@type": "sysml:PartDefinition", "name": name, "status": "NON_APPROUVE"}
+            for name in model.part_defs
+        ] + [
+            {"@type": "sysml:RequirementDefinition", "name": rid, "text": doc}
+            for rid, doc in model.requirements.items()
         ],
-        "invariantsVerified": ["INV-01", "INV-02", "INV-03", "INV-04", "INV-05"],
-        "compilerAudit": "ANTLR4_DETERMINISTIC_PASS"
+        "syntaxCheck": "ANTLR4_PASS" if v2.get("syntax_ok") else "ANTLR4_FAIL",
+        "plmConnection": "aucune (export fichier uniquement)",
     }
     file_path = os.path.join(GENERATED_DIR, f"plm_payload_{model_key}.json")
     with open(file_path, "w", encoding="utf-8") as f:
@@ -253,7 +255,7 @@ def build_canonical_model_from_input(
     if not full_input:
         raise HTTPException(status_code=400, detail="Veuillez saisir un cahier des charges ou joindre un document.")
 
-    strict_llm = not bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    strict_llm = os.environ.get("SYSMEASY_STRICT_LLM", "1") != "0"
     try:
         result = run_livrable2_pipeline(full_input, strict_llm=strict_llm, override_gemini_key=override_gemini_key)
         plan = select_diagrams(result, full_input, strict_llm=strict_llm, override_gemini_key=override_gemini_key)
@@ -342,105 +344,18 @@ def build_canonical_model_from_input(
 
 @app.post("/api/run-pipeline")
 async def run_pipeline_endpoint(req: PipelineRequest, request: Request):
-    """
-    Point d'entrée universel du pipeline multi-agents.
-    Reçoit n'importe quel besoin, extrait le graphe canonique,
-    exécute l'audit déterministe à 0 token des 5 Invariants,
-    et génère le bundle complet (Métier + Expert + Matrices).
-    """
+    """Ancien pipeline à ordre fixe (sans agents), conservé pour l'API. L'interface utilise /api/chat."""
     user_key = request.headers.get("x-gemini-api-key") or None
-    # 1. Extraction et Modélisation Canonique (Agent 1)
     canonical = build_canonical_model_from_input(
         req.prompt, req.attached_file_name, req.attached_file_content, req.view_level,
         override_gemini_key=user_key,
     )
-
-    # 2. Audit des Invariants (Agent 6a - formal oracle, sans dependance externe)
-    # Le pipeline v2 produit deja un FormalVerdict ; on le reutilise ou on retourne un stub propre.
-    if "v2_pipeline" in canonical:
-        v2 = canonical["v2_pipeline"]
-        audit_report = {
-            "passed": v2.get("final_status") == "PASS",
-            "invariant_results": v2.get("matrix_results", {}),
-            "violations_tuples": list(v2.get("violations", [])),
-            "matrices": canonical.get("matrices_raw", {"M_domaine": [], "M_item": [], "M_statut": []}),
-            "traceability": canonical.get("traceability", []),
-        }
-    else:
-        audit_report = {
-            "passed": True,
-            "invariant_results": {},
-            "violations_tuples": [],
-            "matrices": {"M_domaine": [], "M_item": [], "M_statut": []},
-            "traceability": canonical.get("traceability", []),
-        }
-
-    # 3. Formatage des Matrices pour le Frontend
-    matrices_data = {
-        "M_domaine": [],
-        "direction_logic": [
-            {"src_dir": "out", "dst_dir": "in", "rule": "Alimentation Source ──> Charge", "status": "VALIDE ✓", "class": "text-emerald-600 font-bold"},
-            {"src_dir": "out", "dst_dir": "out", "rule": "Conflit de Sources (Court-circuit)", "status": "REJETÉ ✗", "class": "text-red-600 font-bold"},
-            {"src_dir": "in", "dst_dir": "in", "rule": "Absence de Source (Circuit inerte)", "status": "REJETÉ ✗", "class": "text-red-600 font-bold"},
-            {"src_dir": "Port", "dst_dir": "~Port", "rule": "Interface Service Conjuguée", "status": "VALIDE ✓", "class": "text-emerald-600 font-bold"}
-        ],
-        "M_item": [],
-        "M_statut": []
-    }
-
-    for item in audit_report.get("matrices", {}).get("M_domaine", []):
-        matrices_data["M_domaine"].append({
-            "src": item["source"],
-            "dst": item["target"],
-            "dom": item["src_domain"],
-            "status": "1 (Valide ✓)" if item["valid"] else "0 (Rejeté ✗)"
-        })
-    if not matrices_data["M_domaine"]:
-        matrices_data["M_domaine"].append({
-            "src": "source.port",
-            "dst": "target.port",
-            "dom": "mechanical_torque",
-            "status": "1 (Valide ✓)"
-        })
-
-    for item in audit_report.get("matrices", {}).get("M_item", []):
-        matrices_data["M_item"].append({
-            "name": f"flow of {item['item']}",
-            "qty": f"Grandeur physique ({item['domain']})",
-            "unit": f"[{item['unit']}]",
-            "border": "border-emerald-200",
-            "bg": "bg-emerald-50/60",
-            "txt": "text-emerald-900"
-        })
-    if not matrices_data["M_item"]:
-        matrices_data["M_item"].append({
-            "name": "flow of MechanicalTorque",
-            "qty": "Moment de force / Couple",
-            "unit": "[N·m]",
-            "border": "border-emerald-200",
-            "bg": "bg-emerald-50/60",
-            "txt": "text-emerald-900"
-        })
-
-    for item in audit_report.get("matrices", {}).get("M_statut", []):
-        badge = "bg-emerald-100 text-emerald-700" if item["status"] == "CONNECTED_ACTIVE" else "bg-amber-100 text-amber-800"
-        matrices_data["M_statut"].append({
-            "comp": item["component"],
-            "desc": f"Composant du système (degré {item['degree']})",
-            "status": item["status"],
-            "badge": badge
-        })
-
-    traceability_data = []
-    source_trace = canonical.get("traceability", []) if "v2_pipeline" in canonical else audit_report.get("traceability", [])
-    for tr in source_trace:
-        traceability_data.append({
-            "id": tr.get("req_id", "REQ-01"),
-            "name": tr.get("statement", "Exigence système"),
-            "expr": tr.get("constraint", "-")
-        })
-
-    response_payload = {
+    v2 = canonical["v2_pipeline"]
+    semantic = check_model_semantics(
+        canonical["sysml_code"],
+        [{"id": t["req_id"]} for t in canonical.get("traceability", [])],
+    )
+    return JSONResponse({
         "status": "success",
         "title": canonical["title"],
         "badge": canonical["badge"],
@@ -448,20 +363,14 @@ async def run_pipeline_endpoint(req: PipelineRequest, request: Request):
         "model_key": canonical.get("model_key", "custom"),
         "metier": canonical["metier"],
         "sysml_code": canonical["sysml_code"],
-        "matrices": matrices_data,
-        "traceability": traceability_data,
-        "audit_report": {
-            "passed": audit_report["passed"],
-            "invariant_results": audit_report["invariant_results"],
-            "violations_tuples": audit_report["violations_tuples"]
-        }
-    }
-    if "v2_pipeline" in canonical:
-        v2 = canonical["v2_pipeline"]
-        response_payload["v2_pipeline"] = v2
-        response_payload["audit_report"]["passed"] = v2["final_status"] == "PASS"
-
-    return JSONResponse(response_payload)
+        "traceability": [
+            {"id": t["req_id"], "name": t["statement"], "expr": t["constraint"]}
+            for t in canonical.get("traceability", [])
+        ],
+        "semantic_report": semantic.to_dict(),
+        "audit_report": {"passed": v2["final_status"] == "PASS" and semantic.ok},
+        "v2_pipeline": v2,
+    })
 
 
 class Input1VerifyRequest(BaseModel):
@@ -475,54 +384,43 @@ class Input1VerifyRequest(BaseModel):
 
 @app.post("/api/v2/verify-input1")
 async def verify_input1_endpoint(req: Input1VerifyRequest):
-    """Run Livrable 2 pipeline verification on a raw prompt and evaluate formal oracle with requested parameters."""
-    raw_prompt = json.dumps(req.sealed_input1)
-    result = run_livrable2_pipeline(raw_prompt)
-    
-    # Also evaluate formal oracle using request parameters to ensure they are actively used
-    formal_verdict = None
-    physics_report = None
-    try:
-        from sysmeasy.verification.formal_oracle import evaluate_formal_oracle
-        from sysmeasy.verification.physics_calculator import evaluate_system_budgets
-        formal_verdict = evaluate_formal_oracle(
-            req.sealed_input1,
-            result.sysml_code,
-            bus_voltage_v=req.bus_voltage_v,
-            battery_capacity_ah=req.battery_capacity_ah,
-            dod=req.dod,
-            max_mass_kg=req.max_mass_kg,
-            min_autonomy_min=req.min_autonomy_min,
-        )
-        content = req.sealed_input1.get("content", req.sealed_input1)
-        physics_report = evaluate_system_budgets(
-            content.get("components", []),
-            bus_voltage_v=req.bus_voltage_v,
-            battery_capacity_ah=req.battery_capacity_ah,
-            dod=req.dod,
-            max_mass_kg=req.max_mass_kg,
-            min_autonomy_min=req.min_autonomy_min,
-        )
-    except Exception:
-        pass
+    """Vérifie le sceau d'un INPUT 1, génère le modèle par l'ancien pipeline et évalue les budgets."""
+    from sysmeasy.contracts.jcs_seal import ContractSealError, verify_sealed_input1
+    from sysmeasy.verification.physics_calculator import evaluate_system_budgets
 
-    passed = result.passed and (formal_verdict.passed if formal_verdict else True)
+    try:
+        verify_sealed_input1(req.sealed_input1)
+    except ContractSealError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    result = run_livrable2_pipeline(json.dumps(req.sealed_input1))
+    content = req.sealed_input1.get("content", req.sealed_input1)
+    physics_report = evaluate_system_budgets(
+        content.get("components", []),
+        bus_voltage_v=req.bus_voltage_v,
+        battery_capacity_ah=req.battery_capacity_ah,
+        dod=req.dod,
+        max_mass_kg=req.max_mass_kg,
+        min_autonomy_min=req.min_autonomy_min,
+    )
+    semantic = check_model_semantics(result.sysml_code, content.get("requirements", []))
+    passed = result.passed and semantic.ok and physics_report.status == "OK"
     return JSONResponse({
-        "status": "PASS" if passed else "SOFT_WARNING",
+        "status": "PASS" if passed else "FAIL",
         "sysml_code": result.sysml_code,
         "satisfy_recall_pct": result.satisfy_recall_pct,
         "syntax_ok": result.syntax_ok,
         "syntax_errors": result.syntax_errors,
+        "semantic_report": semantic.to_dict(),
         "soft_warnings": result.soft_warnings,
         "ambiguities": result.ambiguities,
         "ebom": result.ebom,
         "physics": {
-            "total_mass_kg": physics_report.total_mass_kg if physics_report else result.total_mass_kg,
-            "total_power_w": physics_report.total_power_w if physics_report else result.total_power_w,
-            "autonomy_min": physics_report.autonomy_min if physics_report else result.autonomy_min,
-            "status": formal_verdict.verdict if formal_verdict else ("OK" if result.passed else "WARN"),
-            "matrix_results": formal_verdict.matrix_results if formal_verdict else {},
-            "violations": list(formal_verdict.violations) if formal_verdict else [],
+            "total_mass_kg": physics_report.total_mass_kg,
+            "total_power_w": physics_report.total_power_w,
+            "autonomy_min": physics_report.autonomy_min,
+            "status": physics_report.status,
+            "warnings": list(physics_report.warnings),
         },
     })
 

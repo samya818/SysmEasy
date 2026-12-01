@@ -149,6 +149,10 @@ def generate_dynamic_pdf_report(canonical: dict, output_path: str, doc_name: str
         if img_path:
             story.append(RLImage(img_path, width=510, height=265, kind="proportional"))
             story.append(Spacer(1, 8))
+        else:
+            reason = diag.get("render_error") or "image du diagramme indisponible."
+            story.append(Paragraph(f"<b>Diagramme non rendu :</b> {reason}", st["note"]))
+            story.append(Spacer(1, 8))
         if diag.get("comment"):
             story.append(Paragraph(diag["comment"], st["note"]))
             story.append(Spacer(1, 8))

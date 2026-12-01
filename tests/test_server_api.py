@@ -44,9 +44,17 @@ def test_v2_verify_input1_endpoint_passes_and_rejects_tampering():
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["status"] in ("PASS", "SOFT_WARNING")
+    # The legacy fixed-order pipeline does not model REQ-02..04 for this contract:
+    # the endpoint must say so instead of reporting a pass.
+    assert body["status"] == "FAIL"
+    missing = body["semantic_report"]["missing_satisfy"]
+    assert {"REQ-02", "REQ-03", "REQ-04"} <= set(missing)
     assert "sysml_code" in body
-    assert "satisfy_recall_pct" in body
+
+    tampered = json.loads(json.dumps(payload))
+    tampered["content"]["components"][0]["mass_kg"] = 999.0
+    resp = client.post("/api/v2/verify-input1", json={"sealed_input1": tampered})
+    assert resp.status_code == 422
 
 
 def test_agribot_prompt_runs_dynamically_and_exports_pdf():

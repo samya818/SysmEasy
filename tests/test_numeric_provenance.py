@@ -93,7 +93,7 @@ def test_pdf_generation_refuses_unsupported_numeric_claims(tmp_path):
         )
 
     assert result["ok"] is False
-    assert "non justifiées" in result["error"]
+    assert "Valeur non justifiée : MachineSousTest.mass_kg = 150.0" in result["error"]
     render.assert_not_called()
     generate.assert_not_called()
 
