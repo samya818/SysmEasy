@@ -123,6 +123,79 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
 ]
 
 
+# tool -> (receiver shown in the flow view, is it a verification step?)
+_FLOW_TARGETS: dict[str, tuple[str, bool]] = {
+    "run_elicitation": ("Agent 2 (élicitation)", False),
+    "run_modeler": ("Agent 3 (modélisation)", False),
+    "run_reviewer": ("Agent 6 (revue)", True),
+    "check_sysml": ("Agent 4 (vérificateur)", True),
+    "compute_physics": ("Agent 5 (bilans)", True),
+    "validate_diagram": ("Contrôle des vues", True),
+    "generate_pdf_report": ("Porte de finalisation + PDF", True),
+    "save_input1": ("Contrat Input1", False),
+    "request_clarification": ("Agent 7 (orchestrateur)", False),
+    "submit_review": ("Agent 7 (orchestrateur)", True),
+    "ask_user": ("Utilisateur", False),
+}
+
+
+def _short(text: Any, limit: int = 160) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _summarize_result(tool: str, result: dict[str, Any]) -> tuple[str, list[str]]:
+    """One-line outcome and the rule codes behind it, for the sidebar flow view."""
+    codes: list[str] = []
+    if tool == "check_sysml":
+        sem = result.get("semantic", {})
+        codes = list(dict.fromkeys(e["code"] for e in sem.get("errors", [])))
+        claims = result.get("ungrounded_numeric_claims", [])
+        parts = ["syntaxe OK" if result.get("syntax_ok") else f"syntaxe : {len(result.get('syntax_errors', []))} erreur(s)"]
+        parts.append(f"structure/traçabilité : {len(sem.get('errors', []))} erreur(s)")
+        parts.append(f"nombres non justifiés : {len(claims)}")
+        if claims:
+            codes.append("NOMBRE-NON-JUSTIFIÉ")
+        return " · ".join(parts), codes
+    if tool == "run_elicitation":
+        if result.get("status") == "saved":
+            return f"Input1 v{result.get('input1_version')} : {len(result.get('requirements', []))} exigences, {len(result.get('components', []))} composants", codes
+        if result.get("status") == "needs_user":
+            return f"{len(result.get('questions', []))} question(s) à poser à l'utilisateur", codes
+        return _short(result.get("message", "Input1 non enregistré")), codes
+    if tool == "run_modeler":
+        if result.get("ok"):
+            return f"modèle accepté par l'Agent 4 en {result.get('steps_used')} étape(s)", codes
+        remaining = result.get("remaining_errors", [])
+        codes = [r.split(" ", 1)[0] for r in remaining if r and r.split(" ", 1)[0].isupper()][:6]
+        return f"modèle non accepté : {len(remaining)} erreur(s) restante(s)", codes
+    if tool == "run_reviewer":
+        issues = result.get("issues", [])
+        det = result.get("deterministic_errors", [])
+        text = f"verdict {result.get('verdict', '?')} · {len(issues)} remarque(s) Agent 6 · {len(det)} erreur(s) Agent 4"
+        codes = [i.get("req_id") or i.get("element", "") for i in issues if i.get("blocking")][:6]
+        return text, [c for c in codes if c]
+    if tool == "submit_review":
+        return ("revue enregistrée" if result.get("ok") else _short(result.get("error", "revue refusée"))), codes
+    if tool == "save_input1":
+        if result.get("ok"):
+            return f"contrat Input1 v{result.get('version')} validé (Pydantic)", codes
+        return _short(result.get("error") or result.get("errors") or "contrat refusé"), codes
+    if tool == "compute_physics":
+        if result.get("status") == "complet":
+            return "bilan complet", codes
+        return f"bilan incomplet — valeurs inconnues : {', '.join(result.get('missing', [])) or 'aucune donnée'}", codes
+    if tool == "validate_diagram":
+        return f"{result.get('diagram_type')} : {_short(result.get('reason', ''))}", codes
+    if tool == "generate_pdf_report":
+        if result.get("ok"):
+            return f"PDF généré, {result.get('diagram_count')} vue(s)", codes
+        return "REFUSÉ : " + _short(result.get("error", ""), 220), codes
+    if tool == "request_clarification":
+        return f"{result.get('recorded', 0)} question(s) transmise(s)", codes
+    return "", codes
+
+
 @dataclass(frozen=True)
 class SessionReply:
     """Response returned to the web API after one user chat turn."""
@@ -178,8 +251,18 @@ class AgentSession:
         return self._client
 
     def _logged(self, agent: str, tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+        """Record who called what, toward whom, and a one-line outcome (information-flow trace)."""
+        target, is_verifier = _FLOW_TARGETS.get(tool, (tool, False))
+
         def wrapper(**kwargs: Any) -> Any:
-            entry: dict[str, Any] = {"step": len(self._trace_log) + 1, "agent": agent, "tool": tool}
+            entry: dict[str, Any] = {
+                "step": len(self._trace_log) + 1,
+                "agent": agent,
+                "tool": tool,
+                "target": target,
+                "verifier": is_verifier,
+                "depth": 0 if agent == ORCHESTRATOR else 1,
+            }
             self._trace_log.append(entry)
             result = fn(**kwargs)
             if isinstance(result, dict):
@@ -189,6 +272,7 @@ class AgentSession:
                 for key in ("status", "verdict"):
                     if key in result:
                         entry[key] = result[key]
+                entry["detail"], entry["codes"] = _summarize_result(tool, result)
             return result
         return wrapper
 
@@ -534,13 +618,20 @@ class AgentSession:
                 question = "\n".join(lines)
                 self.contents.append({"role": "model", "parts": [{"text": question}]})
                 self._review_trace = {"step": 0, "agent": "Agent 2 (revue des lacunes)", "tool": "specification_gap_review",
-                                      "status": "waiting_for_user", "gaps": list(self._pending_gaps)}
+                                      "target": "Utilisateur", "verifier": True, "depth": 0,
+                                      "status": "waiting_for_user", "gaps": list(self._pending_gaps),
+                                      "detail": f"{len(self._pending_gaps)} information(s) bloquante(s) à demander",
+                                      "codes": [g["topic"] for g in self._pending_gaps]}
                 return SessionReply(self.session_id, question, True, input1_version=None, tool_trace=[self._review_trace])
             if self._clarification_answers:
                 self._confirmed_clarifications = list(dict.fromkeys([*self._confirmed_clarifications, *self._clarification_answers]))
             self._review_trace = {"step": 0, "agent": "Agent 2 (revue des lacunes)", "tool": "specification_gap_review",
+                                  "target": "Agent 7 (orchestrateur)", "verifier": True, "depth": 0,
                                   "status": "complete", "non_blocking_gaps": len(self._review_ambiguities),
-                                  "approved_assumptions": len(self._approved_assumptions)}
+                                  "approved_assumptions": len(self._approved_assumptions),
+                                  "detail": f"aucune lacune bloquante · {len(self._review_ambiguities)} point(s) non bloquant(s) · "
+                                            f"{len(self._approved_assumptions)} hypothèse(s) approuvée(s)",
+                                  "codes": []}
             self._specification_review_complete = True
 
         log = self._logged
@@ -566,7 +657,11 @@ class AgentSession:
         self.contents = loop_res.contents
         self._agent_question_pending = loop_res.waiting_for_user
         if loop_res.waiting_for_user:
-            self._trace_log.append({"step": len(self._trace_log) + 1, "agent": ORCHESTRATOR, "tool": "ask_user", "status": "waiting_for_user"})
+            self._trace_log.append({
+                "step": len(self._trace_log) + 1, "agent": ORCHESTRATOR, "tool": "ask_user",
+                "target": "Utilisateur", "verifier": False, "depth": 0, "status": "waiting_for_user",
+                "detail": _short(loop_res.final_text), "codes": [],
+            })
 
         new_pdf = self.last_pdf_filename if self.last_pdf_filename != prev_pdf else None
         return SessionReply(

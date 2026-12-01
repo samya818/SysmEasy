@@ -93,6 +93,13 @@ def test_multi_agent_flow_question_then_model_review_and_pdf(tmp_path):
     assert session.input1.clarifications == ["2 kg maximum."]
     assert r2.pdf_filename is not None
     assert os.path.isfile(os.path.join(str(tmp_path), r2.pdf_filename))
+    by_tool = {t["tool"]: t for t in r2.tool_trace}
+    assert by_tool["check_sysml"]["target"] == "Agent 4 (vérificateur)"
+    assert by_tool["check_sysml"]["verifier"] is True and by_tool["check_sysml"]["depth"] == 1
+    assert "syntaxe OK" in by_tool["check_sysml"]["detail"]
+    assert by_tool["run_reviewer"]["target"] == "Agent 6 (revue)"
+    assert "conforme" in by_tool["run_reviewer"]["detail"]
+    assert by_tool["generate_pdf_report"]["verifier"] is True
     agents = {t["agent"] for t in r2.tool_trace}
     assert {"Agent 7 (orchestrateur)", "Agent 2 (élicitation)", "Agent 3 (modélisation)", "Agent 6 (revue)"} <= agents
     assert any("Agent 3" in p for p in client.prompts) and any("Agent 6" in p for p in client.prompts)
@@ -123,6 +130,20 @@ def test_pdf_refused_when_model_has_semantic_errors(tmp_path):
     res = session._tool_generate_pdf_report("MagicGrid", [
         {"type": "context_bdd", "title": "a", "comment": "c"}, {"type": "req", "title": "b", "comment": "c"}])
     assert res["ok"] is False and "IBD-ISOLATED" in res["error"]
+
+
+def test_flow_trace_shows_refusals_with_rule_codes(tmp_path):
+    session = AgentSession(output_dir=str(tmp_path), session_id="flow", client=_FakeGeminiClient([]))
+    session._tool_save_input1("Drone", "Desc", [{"id": "REQ-01", "text": "R1"}], [{"name": "Batterie"}, {"name": "Moteur"}])
+    broken = VALID_SYSML.replace("connect bat.p_out to mot.p_in;", "")
+    check = session._logged("Agent 3 (modélisation)", "check_sysml", session._tool_check_sysml)
+    check(sysml_code=broken)
+    pdf = session._logged("Agent 7 (orchestrateur)", "generate_pdf_report", session._tool_generate_pdf_report)
+    pdf(methodology="MagicGrid", diagrams=[
+        {"type": "context_bdd", "title": "a", "comment": "c"}, {"type": "req", "title": "b", "comment": "c"}])
+    chk, gate = session._trace_log
+    assert chk["ok"] is False and "IBD-ISOLATED" in chk["codes"]
+    assert gate["ok"] is False and gate["detail"].startswith("REFUSÉ")
 
 
 def test_gap_review_pauses_chat_and_records_only_user_approved_assumptions(tmp_path):
