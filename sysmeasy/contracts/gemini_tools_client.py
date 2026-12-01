@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,7 +62,7 @@ class GeminiToolsClient:
             body["tools"] = [{"functionDeclarations": tools}]
 
         payload = json.dumps(body).encode("utf-8")
-        last_err: Exception | None = None
+        errors: list[str] = []
 
         for mdl in self.models:
             url = (
@@ -69,27 +70,34 @@ class GeminiToolsClient:
                 f"{urllib.parse.quote(mdl, safe='')}:generateContent"
                 f"?key={urllib.parse.quote(self.api_key, safe='')}"
             )
-            req = urllib.request.Request(
-                url,
-                data=payload,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                return self._parse_response(data, mdl)
-            except urllib.error.HTTPError as exc:
-                last_err = exc
-                if exc.code in (404, 429, 503):
-                    continue
-                detail = exc.read().decode("utf-8", errors="ignore")[:300]
-                raise RuntimeError(f"Gemini HTTP {exc.code}: {detail}") from exc
-            except Exception as exc:
-                last_err = exc
-                continue
+            for attempt in range(3):
+                req = urllib.request.Request(
+                    url,
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=90) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                    return self._parse_response(data, mdl)
+                except urllib.error.HTTPError as exc:
+                    detail = exc.read().decode("utf-8", errors="ignore")[:300]
+                    errors.append(f"{mdl} HTTP {exc.code}: {detail}")
+                    if exc.code in (429, 500, 503) and attempt < 2:
+                        time.sleep(4 * (attempt + 1))
+                        continue
+                    if exc.code in (404, 429, 500, 503):
+                        break
+                    raise RuntimeError(f"Gemini HTTP {exc.code}: {detail}") from exc
+                except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                    errors.append(f"{mdl}: {exc}")
+                    if attempt < 2:
+                        time.sleep(2)
+                        continue
+                    break
 
-        raise RuntimeError(f"Échec appel Gemini ({self.models}): {last_err}")
+        raise RuntimeError("Échec appel Gemini : " + " | ".join(errors))
 
     @staticmethod
     def _parse_response(data: dict[str, Any], model: str) -> AgentTurnResponse:

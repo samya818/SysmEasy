@@ -26,14 +26,24 @@ class PhysicsReport:
     warnings: tuple[str, ...] = field(default_factory=tuple)
 
 
+def missing_values(components: Sequence[Mapping[str, Any]]) -> list[str]:
+    """List `component.attribute` entries whose value is unknown (absent or None)."""
+    return [
+        f"{c.get('name', '?')}.{attr}"
+        for c in components
+        for attr in ("mass_kg", "power_w")
+        if c.get(attr) is None
+    ]
+
+
 def compute_total_mass(components: Sequence[Mapping[str, Any]]) -> float:
-    """Return the sum of component masses in kilograms."""
-    return round(sum(float(c.get("mass_kg", 0.0)) for c in components), 4)
+    """Return the sum of the known component masses in kilograms (see `missing_values`)."""
+    return round(sum(float(c["mass_kg"]) for c in components if c.get("mass_kg") is not None), 4)
 
 
 def compute_total_power(components: Sequence[Mapping[str, Any]]) -> float:
-    """Return the sum of nominal component power draws in watts."""
-    return round(sum(float(c.get("power_w", 0.0)) for c in components), 4)
+    """Return the sum of the known component power draws in watts (see `missing_values`)."""
+    return round(sum(float(c["power_w"]) for c in components if c.get("power_w") is not None), 4)
 
 
 def compute_autonomy_minutes(
@@ -79,7 +89,25 @@ def evaluate_system_budgets(
     max_mass_kg: float = 25.0,
     min_autonomy_min: float = 90.0,
 ) -> PhysicsReport:
-    """Evaluate mass, power, autonomy budgets and emit SOFT_WARNING on violations."""
+    """Evaluate mass, power, autonomy budgets and emit SOFT_WARNING on violations.
+
+    If a mass or power value is unknown, the totals are partial and the status is INCOMPLET.
+    """
+    missing = missing_values(components)
+    if missing:
+        partial_mass = compute_total_mass(components)
+        partial_power = compute_total_power(components)
+        return PhysicsReport(
+            total_mass_kg=partial_mass,
+            total_power_w=partial_power,
+            usable_energy_wh=round(bus_voltage_v * battery_capacity_ah * dod, 4),
+            autonomy_min=0.0,
+            mass_margin_kg=0.0,
+            autonomy_margin_min=0.0,
+            budget_feasible=False,
+            status="INCOMPLET",
+            warnings=(f"Valeurs inconnues : {', '.join(missing)}. Totaux partiels, bilan non concluant.",),
+        )
     total_mass = compute_total_mass(components)
     total_power = compute_total_power(components)
     nominal_wh = bus_voltage_v * battery_capacity_ah

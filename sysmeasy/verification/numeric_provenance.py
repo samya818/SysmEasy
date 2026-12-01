@@ -106,4 +106,24 @@ def find_ungrounded_numeric_claims(
                     "reason": "Valeur absente de la source et des hypothèses explicitement approuvées.",
                 })
 
+    # Every other numeric attribute (tension, capacité, couple, durée…) must at least
+    # appear as a number in the source, a user answer or an approved assumption.
+    known_numbers = {
+        _number(raw)
+        for text in (source_text, *approved_assumptions)
+        for raw in re.findall(r"(?<![\w.])[-+]?[0-9]+(?:[.,][0-9]+)?", text)
+    }
+    masked = re.sub(r"/\*.*?\*/", " ", sysml_source, flags=re.DOTALL)
+    for owner, body in re.findall(r"(?:part|requirement|attribute|item|port)\s+def\s+('?[\w-]+'?)\s*\{(.*?)\}", masked, re.DOTALL):
+        for attribute, value in re.findall(r"attribute\s+(\w+)\s*(?::\s*[\w:]+)?\s*=\s*([-+]?[0-9]+(?:[.,][0-9]+)?)", body):
+            if attribute in _FIELD_UNITS:
+                continue
+            if _number(value) not in known_numbers:
+                claims.append({
+                    "component": owner.strip("'"),
+                    "attribute": attribute,
+                    "value": value,
+                    "reason": "Nombre absent de la source, des réponses utilisateur et des hypothèses approuvées.",
+                })
+
     return claims

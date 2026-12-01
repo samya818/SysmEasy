@@ -35,8 +35,8 @@ class LLMProvider(Protocol):
 
 
 def _load_dotenv() -> None:
-    """Load workspace .env in live server runs (skipped under pytest for determinism)."""
-    if os.environ.get("PYTEST_CURRENT_TEST"):
+    """Load workspace .env (disabled with SYSMEASY_SKIP_DOTENV=1, e.g. in the test suite)."""
+    if os.environ.get("SYSMEASY_SKIP_DOTENV") == "1":
         return
     env_path = Path(__file__).resolve().parent.parent.parent / ".env"
     if not env_path.is_file():

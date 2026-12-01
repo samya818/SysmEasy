@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from sysmeasy.contracts.llm_provider import LLMProvider, detect_env_llm_provider
 from sysmeasy.livrable2_pipeline import Livrable2Result
 
-VALID_DIAGRAM_TYPES = ("context_bdd", "uc", "ibd", "stm", "act", "par")
+VALID_DIAGRAM_TYPES = ("context_bdd", "req", "uc", "ibd", "stm", "act", "par")
 
 MOTTE_METHODOLOGY_PROMPT = """Tu es un architecte MBSE expert en MagicGrid, HarmonySE et ARCADIA (4 piliers SysML : Requirements, Structure, Behavior, Parameters).
 À partir d'un cahier des charges résumé, choisis **3 diagrammes complémentaires par défaut** (2 si CDC simple/partiel, 4 max uniquement si budgets chiffrés ET modes sont tous deux critiques, jamais plus de 4, sans redondance) :
@@ -37,7 +37,8 @@ Applique ces 4 profils de décision :
 - **Cas D — Demande simple / partielle sans comportement dynamique** -> 2 vues suffisent : `context_bdd` + `ibd`.
 
 Règles de contenu :
-1. "context_bdd" : vue Niveau 0 boîte noire (acteurs/environnement + exigences clés).
+1. "context_bdd" : Block Definition Diagram hiérarchique (système -> sous-systèmes fonctionnels).
+1b. "req" : Requirement Diagram (toutes les exigences et leurs liens satisfy).
 2. "ibd" : indispensable dès >= 2 sous-systèmes ou ports/flux.
 3. "stm" : fournis "states" (3 à 4 états propres au système), "transitions" (déclencheurs concis uniquement, sans répéter "-> ÉtatCible") et "layout_direction" ("DOWN" si >= 4 états ou longs libellés pour tenir lisiblement sur A4, sinon "RIGHT").
 4. "act" : enchaînement d'actions sans modes explicites.
@@ -49,7 +50,7 @@ Réponds UNIQUEMENT en JSON valide sans jargon technique :
   "methodology": "MagicGrid" | "HarmonySE" | "ARCADIA",
   "diagrams": [
     {
-      "type": "context_bdd|uc|ibd|stm|act|par",
+      "type": "context_bdd|req|uc|ibd|stm|act|par",
       "title": "Titre court en français",
       "comment": "1 phrase simple et claire expliquant ce que montre ce schéma.",
       "layout_direction": "RIGHT" | "DOWN",

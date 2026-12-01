@@ -1,9 +1,17 @@
-"""PlantUML diagram renderer derived strictly from parsed SysML v2 code (Single Source of Truth).
+"""PlantUML diagram renderer derived strictly from parsed SysML v2 code (single source of truth).
 
-Parses `sysml_code` directly (`package`, `port def`, `part def`, `connect`, `state def`,
-`transition`, `requirement def`, `satisfy`) so diagrams never invent elements absent
-from the SysML v2 model. Renders PNGs via Kroki (https://kroki.io/plantuml/png) with
-automatic fallback to the public PlantUML server — zero matplotlib, zero ELK/Node.js.
+Every view is built from `sysml_code` only (via `sysmeasy.verification.sysml_model`), so a
+diagram never shows an element that is absent from the model. Views:
+
+- `context_bdd` : Block Definition Diagram, hierarchy system -> subsystems (composition).
+- `req` / `uc`  : Requirement Diagram, every `requirement def` with its text and `satisfy` links.
+- `ibd`         : Internal Block Diagram, part usages, their ports and every `connect`.
+- `stm`         : State Machine, states, initial state and transitions with their triggers.
+- `act`         : Activity, built from `action def` successions (never from requirement text).
+- `par`         : budgets read from `mass_kg` / `power_w` attributes (unknown stays unknown).
+
+Rendering uses Kroki, then the public PlantUML server. If both fail, no image is written
+and the failure is reported to the caller (no placeholder image).
 """
 
 from __future__ import annotations
@@ -19,18 +27,13 @@ from typing import Any
 
 from sysmeasy.livrable2_pipeline import Livrable2Result
 from sysmeasy.methodology.diagram_selector import DiagramPlan, DiagramSpec
+from sysmeasy.verification.sysml_model import SysMLModel, parse_model
 
 logger = logging.getLogger(__name__)
 
 _KROKI_URL = "https://kroki.io/plantuml/png"
 _PLANTUML_URL = "https://www.plantuml.com/plantuml/png"
 _PLANTUML_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
-
-_FALLBACK_1X1_PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00"
-    b"\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-)
 
 _THEME_HEADER = """\
 skinparam shadowing false
@@ -41,6 +44,11 @@ skinparam defaultFontSize 12
 skinparam ArrowColor #2563EB
 skinparam ArrowThickness 1.4
 skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #3B82F6
+  FontColor #0F172A
+}
+skinparam component {
   BackgroundColor #FFFFFF
   BorderColor #3B82F6
   FontColor #0F172A
@@ -64,121 +72,99 @@ skinparam note {
 
 @dataclass
 class ParsedSysML:
-    """Structured AST extracted strictly from textual SysML v2 code."""
+    """Flat view of the model used by the agent tools and the renderer."""
 
     project_name: str = "System"
     doc_text: str = ""
     port_defs: list[str] = field(default_factory=list)
     requirements: list[dict[str, str]] = field(default_factory=list)
-    parts: list[dict[str, Any]] = field(default_factory=list)
+    parts: list[dict[str, Any]] = field(default_factory=list)  # leaf part defs (no sub-parts)
     power_budget: dict[str, float] = field(default_factory=dict)
     states: list[str] = field(default_factory=list)
-    transitions: list[tuple[str, str, str]] = field(default_factory=list)  # (src, guard, dst)
-    connections: list[tuple[str, str, str, str]] = field(default_factory=list)  # (src_inst, src_port, dst_inst, dst_port)
-    satisfies: list[tuple[str, str]] = field(default_factory=list)  # (req_id, target)
-    part_instances: dict[str, str] = field(default_factory=dict)  # instance_lower -> PartDefName
+    transitions: list[tuple[str, str, str]] = field(default_factory=list)  # (src, trigger, dst)
+    connections: list[tuple[str, str, str, str]] = field(default_factory=list)
+    satisfies: list[tuple[str, str]] = field(default_factory=list)
+    part_instances: dict[str, str] = field(default_factory=dict)
+    model: SysMLModel = field(default_factory=SysMLModel)
+
+
+def _number(raw: str | None) -> float | None:
+    if raw is None:
+        return None
+    m = re.match(r"\s*([-+]?\d+(?:\.\d+)?)", raw)
+    return float(m.group(1)) if m else None
 
 
 def parse_sysml_code(sysml_code: str) -> ParsedSysML:
-    """Parse textual SysML v2 code into a deterministic model representation."""
-    parsed = ParsedSysML()
-    if m_pkg := re.search(r"package\s+'([^']+)'|package\s+(\w+)", sysml_code):
-        parsed.project_name = m_pkg.group(1) or m_pkg.group(2)
-    if m_doc := re.search(r"^\s*doc\s+/\*\s*(.*?)\s*\*/", sysml_code, re.MULTILINE):
-        parsed.doc_text = m_doc.group(1).strip()
-
-    parsed.port_defs = re.findall(r"port\s+def\s+(\w+)\s*;", sysml_code)
-
-    for req_id, body in re.findall(r"requirement\s+def\s+'([^']+)'\s*\{(.*?)\}", sysml_code, re.DOTALL):
-        doc_m = re.search(r"doc\s+/\*\s*(.*?)\s*\*/", body)
-        val_m = re.search(r"attribute\s+targetValue\s*:\s*Real\s*=\s*([0-9.]+)\s*;", body)
-        unit_m = re.search(r'attribute\s+unit\s*:\s*String\s*=\s*"([^"]*)"\s*;', body)
-        parsed.requirements.append({
-            "id": req_id,
-            "doc": doc_m.group(1).strip() if doc_m else req_id,
-            "val": val_m.group(1) if val_m else "",
-            "unit": unit_m.group(1) if unit_m else "",
-        })
-
-    for pname, body in re.findall(r"part\s+def\s+(\w+)\s*\{(.*?)\}", sysml_code, re.DOTALL):
-        if pname == "PowerBudget":
-            for attr, val in re.findall(r"attribute\s+(\w+)\s*:\s*Real\s*=\s*([0-9.]+)\s*;", body):
-                parsed.power_budget[attr] = float(val)
+    model = parse_model(sysml_code)
+    parsed = ParsedSysML(model=model)
+    parsed.project_name = model.package or "System"
+    parsed.doc_text = model.doc
+    parsed.port_defs = list(model.port_defs)
+    parsed.requirements = [{"id": rid, "doc": doc or rid, "val": "", "unit": ""} for rid, doc in model.requirements.items()]
+    for pdef in model.part_defs.values():
+        if pdef.name == "PowerBudget":
+            for k, v in pdef.attributes.items():
+                if (num := _number(v)) is not None:
+                    parsed.power_budget[k] = num
             continue
-
-        # Capture sub-part instances and `connect` links in assembly part defs
-        insts = re.findall(r"^\s*part\s+(\w+)\s*:\s*(\w+)\s*;", body, re.MULTILINE)
-        conns = re.findall(r"connect\s+(\w+)\.(\w+)\s+to\s+(\w+)\.(\w+)\s*;", body)
-        if insts:
-            for inst_name, type_name in insts:
-                parsed.part_instances[inst_name] = type_name
-            parsed.connections.extend(conns)
+        if pdef.parts:
+            parsed.part_instances.update(pdef.parts)
+            parsed.connections.extend(pdef.connections)
             continue
-
-        mass_m = re.search(r"attribute\s+mass_kg\s*:\s*Real\s*=\s*([0-9.]+)\s*;", body)
-        power_m = re.search(r"attribute\s+power_w\s*:\s*Real\s*=\s*([0-9.]+)\s*;", body)
-        ports = re.findall(r"(in|out|inout)\s+port\s+(\w+)\s*:\s*(\w+)\s*;", body)
         parsed.parts.append({
-            "name": pname,
-            "mass_kg": float(mass_m.group(1)) if mass_m else None,
-            "power_w": float(power_m.group(1)) if power_m else None,
-            "ports": [{"direction": d, "name": n, "type": t} for d, n, t in ports],
+            "name": pdef.name,
+            "mass_kg": _number(pdef.attributes.get("mass_kg")),
+            "power_w": _number(pdef.attributes.get("power_w")),
+            "ports": [{"direction": p.direction, "name": p.name, "type": p.type} for p in pdef.ports.values()],
         })
-
-    for s_body in re.findall(r"state\s+def\s+\w+\s*\{(.*?)\}", sysml_code, re.DOTALL):
-        parsed.states.extend(re.findall(r"^\s*state\s+(\w+)\s*;", s_body, re.MULTILINE))
-        for _tname, src, guard, dst in re.findall(
-            r"transition\s+(\w+)\s+first\s+(\w+)\s+accept\s+(\w+)\s+then\s+(\w+)\s*;", s_body
-        ):
-            parsed.transitions.append((src, guard, dst))
-
-    parsed.satisfies = re.findall(r"satisfy\s+'([^']+)'\s+by\s+(\w+)\s*;", sysml_code)
+    for sm in model.state_machines:
+        parsed.states.extend(sm.states)
+        parsed.transitions.extend(sm.transitions)
+    parsed.satisfies = list(model.satisfies)
     return parsed
 
 
 def extract_sysml_slice(sysml_code: str, diagram_type: str) -> str:
-    """Return only the SysML v2 snippet relevant to the given diagram view."""
+    """Return the SysML v2 text relevant to a view (shown under the diagram in the PDF)."""
     if not sysml_code.strip():
         return ""
 
+    def blocks(header: str) -> list[str]:
+        out = []
+        for m in re.finditer(header + r"\s+('[^']+'|\w+)\s*\{", sysml_code):
+            depth, k = 0, m.end() - 1
+            for k in range(m.end() - 1, len(sysml_code)):
+                if sysml_code[k] == "{":
+                    depth += 1
+                elif sysml_code[k] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+            out.append(sysml_code[m.start():k + 1].strip())
+        return out
+
+    satisfy_lines = re.findall(r"^\s*(satisfy\s+[^;]+;)", sysml_code, re.MULTILINE)
     if diagram_type == "stm":
-        blocks = re.findall(r"(state\s+def\s+\w+\s*\{.*?\})", sysml_code, re.DOTALL)
-        return "\n\n".join(b.strip() for b in blocks) if blocks else "// Aucun bloc state def défini dans ce modèle."
-
+        found = blocks(r"\bstate\s+def")
+        return "\n\n".join(found) if found else "// Aucun bloc state def dans ce modèle."
+    if diagram_type == "act":
+        found = blocks(r"\baction\s+def")
+        return "\n\n".join(found) if found else "// Aucun bloc action def dans ce modèle."
+    if diagram_type in ("req", "uc"):
+        found = blocks(r"\brequirement\s+def") + [s.strip() for s in satisfy_lines]
+        return "\n\n".join(found) if found else "// Aucune requirement def dans ce modèle."
     if diagram_type == "par":
-        blocks = re.findall(r"(part\s+def\s+PowerBudget\s*\{.*?\})", sysml_code, re.DOTALL)
-        reqs = [
-            b.strip()
-            for b in re.findall(r"(requirement\s+def\s+'[^']+'\s*\{.*?\})", sysml_code, re.DOTALL)
-            if 'unit : String = "spec"' not in b
-        ]
-        parts = blocks + reqs[:6]
-        return "\n\n".join(parts) if parts else sysml_code
-
-    if diagram_type in ("context_bdd", "uc"):
-        header = []
-        if m := re.search(r"(package\s+'[^']+'\s*\{)", sysml_code):
-            header.append(m.group(1))
-        if m := re.search(r"^\s*(doc\s+/\*.*?\*/)", sysml_code, re.MULTILINE):
-            header.append("    " + m.group(1))
-        sats = re.findall(r"^\s*(part\s+system\s*:.*|satisfy\s+.*)", sysml_code, re.MULTILINE)
-        header.extend("    " + s.strip() for s in sats[:10])
-        if header:
-            header.append("}")
-            return "\n".join(header)
-
-    if diagram_type == "ibd":
+        found = blocks(r"\bpart\s+def\s+(?=PowerBudget)")
+        return "\n\n".join(found) if found else sysml_code
+    if diagram_type in ("context_bdd", "ibd"):
         pdefs = re.findall(r"^\s*(port\s+def\s+\w+\s*;)", sysml_code, re.MULTILINE)
-        parts = re.findall(r"(part\s+def\s+(?!PowerBudget\b)\w+\s*\{.*?\})", sysml_code, re.DOTALL)
-        snippet = pdefs + [p.strip() for p in parts]
-        if snippet:
-            return "\n\n".join(snippet)
-
+        found = pdefs + blocks(r"\bpart\s+def")
+        return "\n\n".join(found) if found else sysml_code
     return sysml_code
 
 
 def _safe(text: str, wrap_width: int = 0) -> str:
-    """Sanitize text for PlantUML without truncating information."""
     cleaned = re.sub(r'[\r\n"\[\]{}<>]+', " ", str(text or "")).strip()
     cleaned = re.sub(r"\s+", " ", cleaned)
     if not cleaned:
@@ -225,6 +211,196 @@ def _encode_plantuml(source: str) -> str:
     return "".join(out)
 
 
+def _values_text(pdef_name: str, parsed: ParsedSysML) -> str:
+    leaf = next((p for p in parsed.parts if p["name"] == pdef_name), None)
+    if leaf is None:
+        return ""
+    mass = f"{leaf['mass_kg']} kg" if leaf["mass_kg"] is not None else "masse non spécifiée"
+    power = f"{leaf['power_w']} W" if leaf["power_w"] is not None else "puissance non spécifiée"
+    return f"{mass} | {power}"
+
+
+def _bdd(parsed: ParsedSysML, proj: str) -> list[str]:
+    model = parsed.model
+    lines = ["@startuml", f"title Block Definition Diagram (hiérarchie) - {proj}", _THEME_HEADER, "top to bottom direction", "hide empty members", "hide circle"]
+    if not model.part_defs:
+        lines += ['note "Aucun part def dans le code SysML v2." as empty_bdd', "@enduml"]
+        return lines
+    for name, pdef in model.part_defs.items():
+        if name == "PowerBudget":
+            continue
+        stereo = "<<system>>" if pdef.parts else "<<block>>"
+        lines.append(f'class "{_safe(name)}" as {_alias(name, "B")} {stereo} {{')
+        for port in pdef.ports.values():
+            lines.append(f"  {port.direction or 'port'} {port.name} : {port.type}")
+        values = _values_text(name, parsed)
+        if values:
+            lines.append(f"  {values}")
+        lines.append("}")
+    for name, pdef in model.part_defs.items():
+        for usage, type_name in pdef.parts.items():
+            if type_name in model.part_defs:
+                lines.append(f'{_alias(name, "B")} *-- "1" {_alias(type_name, "B")} : {usage}')
+    if model.root() is None and len(model.part_defs) > 1:
+        lines.append('note "Aucun bloc système ne compose ces blocs : hiérarchie absente du modèle." as no_root')
+    lines.append("@enduml")
+    return lines
+
+
+def _req_diagram(parsed: ParsedSysML, proj: str) -> list[str]:
+    model = parsed.model
+    lines = ["@startuml", f"title Requirement Diagram - {proj}", _THEME_HEADER, "left to right direction"]
+    if not model.requirements:
+        lines += ['note "Aucune requirement def dans le code SysML v2." as empty_req', "@enduml"]
+        return lines
+    for rid, doc in model.requirements.items():
+        lines.append(f'rectangle "{_safe(rid)}\\n{_safe(doc or rid, 38)}" as {_alias(rid, "R")} <<requirement>> #EFF6FF')
+    targets = {t.split(".")[0] for _r, t in model.satisfies if t}
+    for t in targets:
+        lines.append(f'rectangle "{_safe(t)}" as {_alias("T_" + t)} <<block>> #DBEAFE')
+    for rid, target in model.satisfies:
+        if target and rid in model.requirements:
+            lines.append(f'{_alias("T_" + target.split(".")[0])} ..> {_alias(rid, "R")} : <<satisfy>>')
+    unsatisfied = [rid for rid in model.requirements if rid not in {r for r, _ in model.satisfies}]
+    for rid in unsatisfied:
+        lines.append(f"note right of {_alias(rid, 'R')} : non satisfaite")
+    lines.append("@enduml")
+    return lines
+
+
+def _ibd(parsed: ParsedSysML, proj: str) -> list[str]:
+    model = parsed.model
+    total_mass = _sum_if_complete(parsed.parts, "mass_kg")
+    total_power = _sum_if_complete(parsed.parts, "power_w")
+    mass_text = f"{total_mass:.1f} kg" if total_mass is not None else "non spécifiée"
+    power_text = f"{total_power:.0f} W" if total_power is not None else "non spécifiée"
+    lines = [
+        "@startuml",
+        f"title Internal Block Diagram - {proj}\\nMasse : {mass_text} | Puissance : {power_text}",
+        _THEME_HEADER,
+        "left to right direction",
+    ]
+    root = model.root()
+    if root is None:
+        lines.append(f'package "{proj}" {{')
+        for idx, p in enumerate(parsed.parts):
+            ports = ", ".join(f"{pt['direction']} {pt['name']}:{pt['type']}" for pt in p["ports"])
+            body = f"{_safe(p['name'])}\\n{_values_text(p['name'], parsed)}"
+            if ports:
+                body += f"\\n[{ports}]"
+            lines.append(f'  rectangle "{body}" as {_alias(p["name"], f"B{idx}")} <<part def>>')
+        lines.append("}")
+        lines.append('note "Aucun bloc système avec des parts et des connect : assemblage absent du modèle." as no_root')
+        lines.append("@enduml")
+        return lines
+
+    lines.append(f'rectangle "{_safe(root.name)}" as ctx {{')
+    for usage, type_name in root.parts.items():
+        pdef = model.part_defs.get(type_name)
+        label = f"{usage} : {type_name}"
+        values = _values_text(type_name, parsed)
+        if values:
+            label += f"\\n{values}"
+        lines.append(f'  component "{_safe(label)}" as {_alias(usage, "U")} {{')
+        for port in (pdef.ports.values() if pdef else []):
+            kw = {"in": "portin", "out": "portout"}.get(port.direction, "port")
+            lines.append(f'    {kw} "{port.name}" as {_alias(usage + "__" + port.name, "P")}')
+        lines.append("  }")
+    lines.append("}")
+    for si, sp, di, dp in root.connections:
+        src_type = model.part_defs.get(root.parts.get(si, ""))
+        ptype = src_type.ports[sp].type if src_type and sp in src_type.ports else ""
+        lines.append(f'{_alias(si + "__" + sp, "P")} --> {_alias(di + "__" + dp, "P")} : {ptype}')
+    lines.append("@enduml")
+    return lines
+
+
+def _stm(parsed: ParsedSysML, proj: str, spec: DiagramSpec | None) -> list[str]:
+    lines = ["@startuml", f"title State Machine - {proj}", _THEME_HEADER]
+    machines = [sm for sm in parsed.model.state_machines if sm.states]
+    if not machines:
+        lines += ['note "Aucun state def dans le code SysML v2." as empty_stm', "@enduml"]
+        return lines
+    if spec is not None and spec.layout_direction == "DOWN":
+        lines.append("top to bottom direction")
+    for sm in machines:
+        lines.append(f'state "{_safe(sm.name)}" as {_alias(sm.name, "M")} {{')
+        for st in sm.states:
+            lines.append(f'  state "{_safe(st)}" as {_alias(sm.name + "__" + st, "S")}')
+        if sm.initial:
+            lines.append(f"  [*] --> {_alias(sm.name + '__' + sm.initial, 'S')}")
+        for src, trig, dst in sm.transitions:
+            label = f" : {_safe(trig)}" if trig else ""
+            lines.append(f"  {_alias(sm.name + '__' + src, 'S')} --> {_alias(sm.name + '__' + dst, 'S')}{label}")
+        if not sm.transitions:
+            lines.append(f"  note \"Aucune transition dans {_safe(sm.name)}\" as N_{_alias(sm.name, 'M')}")
+        lines.append("}")
+    lines.append("@enduml")
+    return lines
+
+
+def _act(parsed: ParsedSysML, proj: str) -> list[str]:
+    flows = [af for af in parsed.model.action_flows if af.actions]
+    if not flows:
+        return [
+            "@startuml",
+            f"title Activity - {proj}",
+            _THEME_HEADER,
+            'note "Aucun action def dans le code SysML v2 : la vue d\'activité ne peut pas être dessinée." as empty_act',
+            "@enduml",
+        ]
+    lines = ["@startuml", f"title Activity - {proj}", _THEME_HEADER]
+    for af in flows:
+        lines.append(f"partition {_safe(af.name)} {{")
+        order = list(af.actions)
+        if af.successions:
+            nexts = {a: b for a, b in af.successions}
+            starts = [a for a in af.actions if a not in nexts.values()] or [af.actions[0]]
+            order, cur, seen = [], starts[0], set()
+            while cur and cur not in seen:
+                order.append(cur)
+                seen.add(cur)
+                cur = nexts.get(cur)
+            order += [a for a in af.actions if a not in seen]
+        lines.append("start")
+        for action in order:
+            lines.append(f":{_safe(action)};")
+        lines.append("stop")
+        lines.append("}")
+    lines.append("@enduml")
+    return lines
+
+
+def _par(parsed: ParsedSysML, proj: str) -> list[str]:
+    total_mass = _sum_if_complete(parsed.parts, "mass_kg")
+    total_power = _sum_if_complete(parsed.parts, "power_w")
+    lines = [
+        "@startuml",
+        f"title Constraint & Budget View - {proj}",
+        _THEME_HEADER,
+        'package "Budgets extraits du code SysML v2" {',
+        '  object "PowerBudget & Bilan" as total {',
+        f"    Somme mass_kg = {total_mass:.2f} kg" if total_mass is not None else "    Somme mass_kg = non spécifiée",
+        f"    Somme power_w = {total_power:.1f} W" if total_power is not None else "    Somme power_w = non spécifiée",
+    ]
+    for k, v in parsed.power_budget.items():
+        lines.append(f"    {k} = {v}")
+    lines.extend(["  }", "}"])
+    for idx, p in enumerate(parsed.parts):
+        al = _alias(p["name"], f"P{idx}")
+        mass_text = f"{p['mass_kg']} kg" if p["mass_kg"] is not None else "non spécifiée"
+        power_text = f"{p['power_w']} W" if p["power_w"] is not None else "non spécifiée"
+        lines.extend([
+            f'object "{_safe(p["name"])}" as {al} {{',
+            f"  mass_kg = {mass_text}",
+            f"  power_w = {power_text}",
+            "}",
+            f"{al} ..> total : contribue",
+        ])
+    lines.append("@enduml")
+    return lines
+
+
 def build_plantuml_source(
     result: Livrable2Result,
     diagram_type: str,
@@ -232,157 +408,52 @@ def build_plantuml_source(
     spec: DiagramSpec | None = None,
 ) -> str:
     """Generate PlantUML source strictly from parsed `result.sysml_code`."""
-    model = parse_sysml_code(result.sysml_code)
-    proj = _safe(model.project_name)
-
-    if diagram_type in ("context_bdd", "uc"):
-        lines = [
-            "@startuml",
-            f"title General View (Contexte) - {proj}",
-            _THEME_HEADER,
-            "left to right direction",
-            f'rectangle "{proj}\\n({len(model.parts)} part def | {len(model.requirements)} requirement def)" as soi <<system>> #DBEAFE',
-        ]
-        for idx, req in enumerate(model.requirements[:8]):
-            al = _alias(req["id"], f"R{idx}")
-            lines.append(f'rectangle "{_safe(req["id"])}\\n{_safe(req["doc"], 32)}" as {al} <<requirement>> #EFF6FF')
-            lines.append(f"soi ..> {al} : satisfy")
-        if model.doc_text:
-            lines.append(f'note bottom of soi : {_safe(model.doc_text, 65)}')
-        lines.append("@enduml")
-        return "\n".join(lines)
-
-    if diagram_type == "stm":
-        lines = ["@startuml", f"title State Transition View - {proj}", _THEME_HEADER]
-        if not model.states:
-            lines.append('note "Aucun state def / transition défini dans le code SysML v2." as empty_stm')
-            lines.append("@enduml")
-            return "\n".join(lines)
-        for st in model.states:
-            lines.append(f'state "{_safe(st)}" as {_alias(st, "S")}')
-        lines.append(f"[*] --> {_alias(model.states[0], 'S')}")
-        for src, guard, dst in model.transitions:
-            lines.append(f"{_alias(src, 'S')} --> {_alias(dst, 'S')} : {_safe(guard)}")
-        lines.append("@enduml")
-        return "\n".join(lines)
-
-    if diagram_type == "act":
-        lines = ["@startuml", f"title Action Flow View - {proj}", _THEME_HEADER, "start"]
-        steps = [_safe(r["doc"], 36) for r in model.requirements[:5]] or ["Initialiser systeme", "Executer mission", "Verifier contraintes"]
-        for step in steps:
-            lines.append(f":{step};")
-        lines.extend(["stop", "@enduml"])
-        return "\n".join(lines)
-
-    if diagram_type == "par":
-        total_mass = _sum_if_complete(model.parts, "mass_kg")
-        total_power = _sum_if_complete(model.parts, "power_w")
-        lines = [
-            "@startuml",
-            f"title Constraint & Budget View - {proj}",
-            _THEME_HEADER,
-            'package "Budgets extraits du code SysML v2" {',
-            f'  object "PowerBudget & Bilan" as total {{',
-            f"    Somme mass_kg = {total_mass:.2f} kg" if total_mass is not None else "    Somme mass_kg = non spécifiée",
-            f"    Somme power_w = {total_power:.1f} W" if total_power is not None else "    Somme power_w = non spécifiée",
-        ]
-        for k, v in model.power_budget.items():
-            lines.append(f"    {k} = {v}")
-        lines.extend(["  }", "}"])
-        for idx, p in enumerate(model.parts):
-            al = _alias(p["name"], f"P{idx}")
-            mass_text = f"{p['mass_kg']} kg" if p["mass_kg"] is not None else "non spécifiée"
-            power_text = f"{p['power_w']} W" if p["power_w"] is not None else "non spécifiée"
-            lines.extend([
-                f'object "{_safe(p["name"])}" as {al} {{',
-                f"  mass_kg = {mass_text}",
-                f"  power_w = {power_text}",
-                "}",
-                f"{al} ..> total : contribue",
-            ])
-        lines.append("@enduml")
-        return "\n".join(lines)
-
-    # Default / IBD (Interconnection View): strictly reflects `part def`, `port`, and `connect` in sysml_code
-    total_mass = _sum_if_complete(model.parts, "mass_kg")
-    total_power = _sum_if_complete(model.parts, "power_w")
-    mass_text = f"{total_mass:.1f} kg" if total_mass is not None else "non spécifiée"
-    power_text = f"{total_power:.0f} W" if total_power is not None else "non spécifiée"
-    title_line = f"Interconnection View (IBD) - {proj}\\nMasse (part def) : {mass_text} | Puissance : {power_text}"
-    if (
-        model.power_budget.get("bus_voltage_v")
-        and model.power_budget.get("battery_capacity_ah")
-        and total_power is not None
-        and total_power > 0
-    ):
-        dod = model.power_budget.get("dod", 0.85)
-        auto_min = (model.power_budget["bus_voltage_v"] * model.power_budget["battery_capacity_ah"] * dod / total_power) * 60.0
-        title_line += f" | Autonomie : {auto_min:.0f} min"
-
-    lines = [
-        "@startuml",
-        f"title {title_line}",
-        _THEME_HEADER,
-        "left to right direction",
-        f'package "{proj}" {{',
-    ]
-    part_aliases: dict[str, str] = {}
-    for idx, p in enumerate(model.parts):
-        pname = p["name"]
-        al = _alias(pname, f"B{idx}")
-        part_aliases[pname] = al
-        part_aliases[pname.lower()] = al
-        ports_txt = ", ".join(f"{pt['direction']} {pt['name']}:{pt['type']}" for pt in p["ports"][:3])
-        mass_text = f"{p['mass_kg']} kg" if p["mass_kg"] is not None else "masse non spécifiée"
-        power_text = f"{p['power_w']} W" if p["power_w"] is not None else "puissance non spécifiée"
-        body = f"{_safe(pname)}\\n{mass_text} | {power_text}"
-        if ports_txt:
-            body += f"\\n[{ports_txt}]"
-        lines.append(f'  rectangle "{body}" as {al} <<part def>>')
-    lines.append("}")
-
-    for src_inst, src_port, dst_inst, dst_port in model.connections:
-        src_type = model.part_instances.get(src_inst, src_inst)
-        dst_type = model.part_instances.get(dst_inst, dst_inst)
-        src_al = part_aliases.get(src_type) or part_aliases.get(src_inst)
-        dst_al = part_aliases.get(dst_type) or part_aliases.get(dst_inst)
-        if src_al and dst_al:
-            lines.append(f"{src_al} --> {dst_al} : {src_port} -> {dst_port}")
-
-    lines.append("@enduml")
+    parsed = parse_sysml_code(result.sysml_code)
+    proj = _safe(parsed.project_name)
+    if diagram_type == "context_bdd":
+        lines = _bdd(parsed, proj)
+    elif diagram_type in ("req", "uc"):
+        lines = _req_diagram(parsed, proj)
+    elif diagram_type == "stm":
+        lines = _stm(parsed, proj, spec)
+    elif diagram_type == "act":
+        lines = _act(parsed, proj)
+    elif diagram_type == "par":
+        lines = _par(parsed, proj)
+    else:
+        lines = _ibd(parsed, proj)
     return "\n".join(lines)
 
 
-def render_plantuml_to_png(puml_source: str, output_path: str, timeout_s: float = 15.0) -> bool:
-    """Render PlantUML source to PNG via Kroki (primary) or PlantUML server (fallback)."""
-    headers = {"Content-Type": "text/plain; charset=utf-8", "User-Agent": "SysmEasy/2.5"}
-
+def render_plantuml_to_png(puml_source: str, output_path: str, timeout_s: float = 15.0) -> tuple[bool, str]:
+    """Render PlantUML to PNG via Kroki, then plantuml.com. Returns (ok, error message)."""
+    headers = {"Content-Type": "text/plain; charset=utf-8", "User-Agent": "SysmEasy/3.0"}
+    errors: list[str] = []
     try:
         req = urllib.request.Request(_KROKI_URL, data=puml_source.encode("utf-8"), headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             png_bytes = resp.read()
-            if png_bytes.startswith(b"\x89PNG"):
-                with open(output_path, "wb") as f:
-                    f.write(png_bytes)
-                return True
+        if png_bytes.startswith(b"\x89PNG"):
+            with open(output_path, "wb") as f:
+                f.write(png_bytes)
+            return True, ""
+        errors.append("Kroki : réponse non PNG")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        logger.warning("Kroki PlantUML render failed (%s), trying plantuml.com fallback", exc)
-
+        errors.append(f"Kroki : {exc}")
     try:
-        encoded = _encode_plantuml(puml_source)
-        req = urllib.request.Request(f"{_PLANTUML_URL}/{encoded}", headers={"User-Agent": "SysmEasy/2.5"})
+        req = urllib.request.Request(f"{_PLANTUML_URL}/{_encode_plantuml(puml_source)}", headers={"User-Agent": "SysmEasy/3.0"})
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             png_bytes = resp.read()
-            if png_bytes.startswith(b"\x89PNG"):
-                with open(output_path, "wb") as f:
-                    f.write(png_bytes)
-                return True
+        if png_bytes.startswith(b"\x89PNG"):
+            with open(output_path, "wb") as f:
+                f.write(png_bytes)
+            return True, ""
+        errors.append("PlantUML : réponse non PNG")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        logger.warning("PlantUML fallback render failed (%s), writing minimal offline placeholder", exc)
-
-    with open(output_path, "wb") as f:
-        f.write(_FALLBACK_1X1_PNG)
-    return False
+        errors.append(f"PlantUML : {exc}")
+    message = "Rendu du diagramme impossible (" + " ; ".join(errors) + ")."
+    logger.warning(message)
+    return False, message
 
 
 def render_selected_diagrams(
@@ -394,20 +465,21 @@ def render_selected_diagrams(
     """Render all diagrams chosen by DiagramPlan strictly from `result.sysml_code`."""
     os.makedirs(output_dir, exist_ok=True)
     slug = re.sub(r"[^a-z0-9]+", "_", result.project_name.lower()).strip("_") or "custom"
-
     rendered: list[dict[str, Any]] = []
     for spec in plan.diagrams:
         fname = f"dyn_{slug}_{spec.type}.png"
         fpath = os.path.join(output_dir, fname)
+        if os.path.isfile(fpath):
+            os.remove(fpath)
         puml_source = build_plantuml_source(result, spec.type, raw_prompt=raw_prompt, spec=spec)
-        render_plantuml_to_png(puml_source, fpath)
-
+        ok, error = render_plantuml_to_png(puml_source, fpath)
         rendered.append({
             "type": spec.type,
             "title": spec.title,
             "comment": spec.comment,
-            "img_url": f"/images/{fname}",
-            "img_path": fpath,
+            "img_url": f"/images/{fname}" if ok else "",
+            "img_path": fpath if ok else "",
+            "render_error": error,
             "plantuml_source": puml_source,
             "sysml_code": extract_sysml_slice(result.sysml_code, spec.type),
         })

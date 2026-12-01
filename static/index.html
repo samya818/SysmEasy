@@ -343,12 +343,18 @@
             const traceList = document.getElementById("tool-trace-list");
             const items = data.tool_trace || [];
             if (items.length > 0) {
-                traceList.innerHTML = items.map(t =>
-                    `<li class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between">
-                        <span class="font-mono text-[11px] text-slate-700">${escapeHtml(t.tool)}</span>
-                        <span class="text-[10px] text-blue-600 font-semibold">étape ${t.step}</span>
-                    </li>`
-                ).join("");
+                traceList.innerHTML = items.map(t => {
+                    const state = t.verdict || t.status || (t.ok === true ? "ok" : t.ok === false ? "échec" : "");
+                    const stateCls = (t.ok === false || state === "non_conforme" || state === "failed")
+                        ? "text-red-600" : "text-emerald-600";
+                    return `<li class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <div class="text-[10px] font-semibold text-blue-600">${escapeHtml(t.agent || "")}</div>
+                        <div class="flex items-center justify-between">
+                            <span class="font-mono text-[11px] text-slate-700">${escapeHtml(t.tool)}</span>
+                            <span class="text-[10px] font-semibold ${stateCls}">${escapeHtml(state)}</span>
+                        </div>
+                    </li>`;
+                }).join("");
             }
         }
 

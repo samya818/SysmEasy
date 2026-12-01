@@ -22,8 +22,9 @@ from sysmeasy.elicitation.nl_parser import (
     _to_float,
     parse_cdc_to_input1,
 )
-from sysmeasy.generation.llm_repair import complete_sysml_satisfaction, repair_sysml_syntax
+from sysmeasy.generation.llm_repair import repair_sysml_syntax
 from sysmeasy.validation.antlr_compiler import check_sysml_syntax
+from sysmeasy.verification.sysml_model import parse_model
 
 
 @dataclass(frozen=True)
@@ -268,7 +269,8 @@ def _render_livrable2_sysml(
 def _compute_satisfy_recall(sysml_code: str, requirements: list[dict[str, Any]]) -> float:
     if not requirements:
         return 100.0
-    satisfied = sum(1 for r in requirements if f"satisfy '{r['id']}'" in sysml_code)
+    satisfied_ids = {req for req, _target in parse_model(sysml_code).satisfies}
+    satisfied = sum(1 for r in requirements if r["id"] in satisfied_ids)
     return round((satisfied / len(requirements)) * 100.0, 1)
 
 
@@ -415,23 +417,14 @@ def run_livrable2_pipeline(prompt: str, *, strict_llm: bool = False, override_ge
         else:
             autonomy_min = None
 
-    # Agent 6: Satisfy recall >= 95% + Boucle sémantique vers Agent 3 (Choix 10, p. 12)
+    # Agent 6 (couverture) : une exigence non satisfaite est signalée, jamais complétée en silence.
     root_name = _slugify_part_name(project_name) + "System"
     recall_pct = _compute_satisfy_recall(sysml_code, requirements)
     semantic_completed = False
-    if recall_pct < 95.0 and requirements:
-        missing_req_ids = [
-            r["id"]
-            for r in requirements
-            if f"satisfy '{r['id']}'" not in sysml_code
-            and f"satisfy {r['id']}" not in sysml_code
-        ]
-        if missing_req_ids:
-            sysml_code = complete_sysml_satisfaction(sysml_code, missing_req_ids, root_name)
-            semantic_completed = True
-            # Re-vérification syntaxique et sémantique obligatoire (Choix 10, p. 12)
-            syntax_ok, syntax_errors = check_sysml_syntax(sysml_code)
-            recall_pct = _compute_satisfy_recall(sysml_code, requirements)
+    satisfied_ids = {req for req, _target in parse_model(sysml_code).satisfies}
+    for r in requirements:
+        if r["id"] not in satisfied_ids:
+            soft_warnings.append(f"{r['id']} n'est satisfaite par aucun élément du modèle (lien satisfy manquant).")
 
     ebom = [
         {

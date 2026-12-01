@@ -108,31 +108,3 @@ def make_llm_repair_fn(
             rules_memo=rules_memo,
         )
     return _repair
-
-
-def complete_sysml_satisfaction(
-    sysml_code: str,
-    missing_req_ids: list[str],
-    root_name: str,
-) -> str:
-    """Deterministically inject missing satisfy links into the root assembly block (Choice 10, p. 12)."""
-    if not missing_req_ids:
-        return sysml_code
-
-    new_satisfy_lines = [f"        satisfy '{req_id}' by {root_name};" for req_id in missing_req_ids]
-    insert_block = "\n".join(new_satisfy_lines)
-
-    root_pattern = re.compile(rf"(part\s+def\s+{re.escape(root_name)}\s*\{{[^}}]*?)(\s*\}})", re.DOTALL)
-    match = root_pattern.search(sysml_code)
-    if match:
-        body = match.group(1).rstrip()
-        closing = match.group(2)
-        replacement = f"{body}\n{insert_block}\n    {closing.strip()}"
-        return sysml_code[:match.start()] + replacement + sysml_code[match.end():]
-
-    last_brace_idx = sysml_code.rfind("}")
-    if last_brace_idx != -1:
-        prefix = sysml_code[:last_brace_idx].rstrip()
-        return f"{prefix}\n    // Complétion sémantique Agent 6 -> Agent 3 (Livrable 2)\n{insert_block}\n}}\n"
-
-    return sysml_code

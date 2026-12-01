@@ -9,16 +9,24 @@ AI-driven pipeline for generating and evolving SysML v2 models from natural-lang
 
 ## Overview
 
-SysmEasy transforms a structured natural-language specification (INPUT 1) into a formally verified SysML v2 model through an eight-stage pipeline:
+SysmEasy is a multi-agent assistant that turns a natural-language specification (text or PDF)
+into a checked SysML v2 model, diagrams and a PDF report. The web chat (`/api/chat`) runs:
 
-1. **A1** — PDF extraction (PyMuPDF)
-2. **A2** — Requirement elicitation and COTS lookup
-3. **A3** — SysML v2 code generation (Jinja2 + LLM repair)
-4. **A4** — SysML v2 syntax validation (generated ANTLR4 parser)
-5. **M5** — Physics and mass budget calculation (Python + Z3)
-6. **A6a** — Formal oracle (Z3 SMT)
-7. **A6b** — Cognitive review (ISO 29148 conformance via LLM)
-8. **A7** — Orchestrator and audit chain (RFC 8785 / JCS)
+| Agent | Kind | Role | Code |
+|---|---|---|---|
+| A1 | deterministic tool | PDF text extraction (PyMuPDF) | `sysmeasy/extraction/` |
+| A2 | LLM gate + LLM agent | gap review with exact source quotes, then Input1 construction; asks the user instead of guessing | `elicitation/specification_gap_detector.py`, `agents/elicitation.py` |
+| A3 | LLM agent (tool loop) | writes and repairs the SysML v2 model until A4 accepts it | `agents/modeler.py` |
+| A4 | deterministic tool | ANTLR4 grammar + structural rules (hierarchy, isolated parts, port direction/type, one flow per input port, states reachable, transitions present) + traceability + numeric provenance | `validation/antlr_compiler.py`, `verification/semantic_checks.py`, `verification/numeric_provenance.py` |
+| A5 | deterministic tool | mass / power / autonomy budget; unknown value => `incomplet`, never 0 | `contracts/agent_session.py` (`compute_physics`), `verification/physics_calculator.py` |
+| A6 | LLM agent | independent semantic review, cites the element and REQ id, sends issues back to A3 | `agents/reviewer.py` |
+| A7 | LLM agent (orchestrator) | calls A2, A3, A6 and the tools, decides the next step, lucid stop | `contracts/agent_session.py` |
+
+The PDF report is refused by code (not only by prompt) while A4 reports an error or A6 is not `conforme`.
+Diagrams (BDD hierarchy, requirements, IBD with ports, state machine, activity, budgets) are drawn only
+from the SysML text; a failed rendering is reported, never replaced by a placeholder.
+
+`/api/run-pipeline` is the former fixed-order pipeline (no agents), kept for API compatibility.
 
 
 ## Repository layout
@@ -26,19 +34,19 @@ SysmEasy transforms a structured natural-language specification (INPUT 1) into a
 ```
 sysmeasy/
 ├── sysmeasy/
+│   ├── agents/           # A2 elicitation, A3 modeler, A6 reviewer (LLM tool loops)
+│   ├── contracts/        # Input1 schema, JCS seal, Gemini client, agent loop, A7 session
 │   ├── extraction/       # A1 — PDF and text ingestion
-│   ├── elicitation/      # A2 — NL requirement → INPUT 1 contract (JCS RFC 8785)
-│   ├── generation/       # A3 — SysML v2 modeling & active LLM repair loop
-│   ├── validation/       # A4 — Generated SysML v2 ANTLR4 parser
-│   ├── verification/     # A5 — Consultative physics balance (mass, power, autonomy)
-│   ├── review/           # A6 — Semantic satisfaction recall (>=95%) & cognitive review
-│   ├── orchestrator/     # A7 — Two-level memory & lucid stopping orchestrator
-│   ├── methodology/      # MagicGrid, HarmonySE, ARCADIA diagram selector & ELK layout
-│   └── contracts/        # Pydantic schemas, JCS seal & fast LLM providers
+│   ├── elicitation/      # A2 gap review, legacy NL parser
+│   ├── generation/       # legacy template generation and LLM repair
+│   ├── validation/       # A4 — generated SysML v2 ANTLR4 parser
+│   ├── verification/     # A4 structural rules, numeric provenance, A5 budgets
+│   ├── orchestrator/     # hash-chained audit logger
+│   └── methodology/      # diagram selection and PlantUML rendering
 ├── examples/             # Reference payloads & specifications
-├── tests/                # Automated test suite (52+ passing unit & integration tests)
+├── tests/                # Automated test suite (offline, fake LLM client)
 ├── static/               # Web application assets
-├── templates/            # SysML v2 Jinja2 reference templates
+├── templates/            # SysML v2 Jinja2 reference templates (legacy pipeline)
 ├── server.py             # FastAPI web application server
 └── pyproject.toml
 ```
@@ -57,9 +65,6 @@ stages.
 ```bash
 # Install in editable mode (Python 3.11+)
 pip install -e ".[dev]"
-
-# Optional (recommended): install ELK (elkjs) for collision-free SysML diagram layouts (Node.js 18+)
-npm install --prefix elk_layout
 
 # Run the full test suite
 pytest tests/ -v
@@ -87,7 +92,8 @@ Each user must provide their own Gemini API key (`.env` is excluded from Git):
 | `test_input1_hash.py` | INPUT 1 v1.0 and v1.1 deterministic hash values |
 | `test_physics_sensitivity.py` | 340 W budget, DoD sweep, autonomy ≥ 90 min |
 | `test_physics_vs_llm.py` | M5 catches arithmetic errors the LLM would propagate |
-| `test_matrix_m5_causal_chain.py` | MUT-17 formal rejection by Z3 causal chain |
+| `test_semantic_checks.py` | A4 structural rules (isolated part, shared input port, missing transitions…) |
+| `test_agent_session.py` | multi-agent flow and finalization gate with a fake LLM client |
 | `test_reproducibility.py` | Deterministic re-hash and v1.0→v1.1 chain integrity |
 
 All tests must pass before any merge to `main`.
