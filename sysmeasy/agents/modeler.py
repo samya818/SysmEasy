@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from sysmeasy.contracts.agent_loop import run_agent_loop
+from sysmeasy.verification.sysml_model import sysml_identifier
 
 AGENT_NAME = "Agent 3 (modélisation)"
 
@@ -23,7 +24,8 @@ Syntaxe attendue :
 - Séquence de fonctions décrite : `action def Cycle { action a1; action a2; first a1 then a2; }`.
 
 Règles de modélisation :
-- Chaque composant d'Input1 a son `part def` (même nom sans espaces) et est utilisé dans le bloc système.
+- Chaque composant d'Input1 a son `part def` dont le nom est EXACTEMENT celui donné dans `required_part_defs` (ne le raccourcis pas, ne le modifie pas) ; il est utilisé dans le bloc système.
+- Un bloc n'est jamais relié à lui-même : un flux va toujours d'une partie vers une autre.
 - Chaque partie du bloc système est reliée au reste par au moins un flux réel (énergie, signal, effort mécanique, matière). Exemple : un actionneur transmet un effort à l'élément qu'il entraîne.
 - Un flux va d'un port `out` vers un port `in` du même type. Chaque flux entrant a son propre port `in` : deux signaux différents n'arrivent jamais sur le même port.
 - N'écris un attribut numérique que si la valeur figure dans la source, une réponse utilisateur ou une hypothèse approuvée. Une inconnue n'est jamais écrite 0.0.
@@ -48,6 +50,7 @@ def run_modeler(session: Any, instructions: str = "", *, max_steps: int = 8) -> 
         return {"ok": False, "error": "Input1 absent : lancer d'abord l'Agent 2."}
     payload = {
         "input1": session.input1.model_dump(),
+        "required_part_defs": {c.name: sysml_identifier(c.name) for c in session.input1.components},
         "source_specification": session._source_specification,
         "user_clarifications": session._confirmed_clarifications,
         "approved_assumptions": session._approved_assumptions,

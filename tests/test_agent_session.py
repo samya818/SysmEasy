@@ -146,6 +146,13 @@ def test_flow_trace_shows_refusals_with_rule_codes(tmp_path):
     assert gate["ok"] is False and gate["detail"].startswith("REFUSÉ")
 
 
+def test_modeler_cycles_are_capped_by_code(tmp_path):
+    session = AgentSession(output_dir=str(tmp_path), session_id="cap", client=_FakeGeminiClient([]))
+    session._modeler_runs = session.MAX_MODELER_RUNS_PER_MESSAGE
+    res = session._run_modeler_limited()
+    assert res["ok"] is False and "Limite" in res["error"]
+
+
 def test_gap_review_pauses_chat_and_records_only_user_approved_assumptions(tmp_path):
     approval = "Je ne connais pas la puissance; j'autorise une hypothèse explicitement marquée."
     client = _FakeGeminiClient([

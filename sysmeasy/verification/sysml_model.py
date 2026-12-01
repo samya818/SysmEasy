@@ -34,6 +34,28 @@ def normalize_name(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", ascii_only.lower())
 
 
+_STOPWORDS = {"de", "d", "du", "des", "la", "le", "les", "l", "et", "un", "une", "au", "aux", "en", "a"}
+
+
+def _ascii_tokens(name: str) -> list[str]:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", _unquote(name))
+    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return re.findall(r"[a-z0-9]+", ascii_only.lower())
+
+
+def component_key(name: str) -> str:
+    """Comparison key for a component name: accents, symbols and small words (de, d', et…) ignored."""
+    return "".join(t for t in _ascii_tokens(name) if t not in _STOPWORDS)
+
+
+def sysml_identifier(name: str) -> str:
+    """Deterministic SysML identifier expected for a component: 'Alimentation & Gestion d'énergie' -> AlimentationGestionEnergie."""
+    ident = "".join(t[:1].upper() + t[1:] for t in _ascii_tokens(name) if t not in _STOPWORDS)
+    return ident if ident and not ident[0].isdigit() else f"C{ident}"
+
+
 def _mask_comments(code: str) -> str:
     """Replace comment and string contents with spaces, keeping offsets identical."""
     out = list(code)

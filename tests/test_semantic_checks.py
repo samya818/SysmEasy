@@ -163,6 +163,28 @@ def test_quoted_names_from_a_real_gemini_model_are_resolved():
     assert model.satisfies == [("REQ-01", "Actionneur moteur (vérin électrique)")]
 
 
+def test_component_names_with_symbols_and_small_words_match_their_part_def():
+    from sysmeasy.verification.sysml_model import sysml_identifier
+
+    assert sysml_identifier("Alimentation & Gestion d'énergie") == "AlimentationGestionEnergie"
+    code = "package P { part def AlimentationGestionEnergie { } part def InterfaceHommeMachineIhmSecurite { } }"
+    comps = [{"name": "Alimentation & Gestion d'énergie"}, {"name": "Interface Homme-Machine (IHM) & Sécurité"}]
+    assert check_model_semantics(code, [], comps).missing_components == []
+
+    missing = check_model_semantics("package P { part def Autre { } }", [], comps[:1])
+    err = next(e for e in missing.errors if e.code == "COMP-MISSING")
+    assert "part def AlimentationGestionEnergie" in err.fix
+
+
+def test_self_connection_is_an_error():
+    code = """package P {
+    port def M;
+    part def A { out port o : M; in port i : M; }
+    part def S { part a : A; part b : A; connect a.o to a.i; connect b.o to a.i; }
+}"""
+    assert "CONN-SELF" in _codes(check_model_semantics(code))
+
+
 def test_unreachable_state():
     code = """package P {
     state def M {

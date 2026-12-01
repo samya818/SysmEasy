@@ -10,7 +10,7 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from typing import Any, Iterable
 
-from sysmeasy.verification.sysml_model import SysMLModel, normalize_name, parse_model
+from sysmeasy.verification.sysml_model import SysMLModel, component_key, normalize_name, parse_model, sysml_identifier
 
 
 @dataclass(frozen=True)
@@ -70,9 +70,14 @@ def _check_traceability(model: SysMLModel, requirements: Iterable[Any], componen
     part_keys = {normalize_name(n) for n in model.part_defs}
     for comp in components:
         name = str(_attr(comp, "name"))
-        if normalize_name(name) not in part_keys:
+        expected = sysml_identifier(name)
+        if normalize_name(name) not in part_keys and component_key(name) not in part_keys:
             rep.missing_components.append(name)
-            rep.errors.append(Issue("COMP-MISSING", name, f"Le composant « {name} » d'Input1 n'a pas de `part def`."))
+            rep.errors.append(Issue(
+                "COMP-MISSING", name,
+                f"Le composant « {name} » d'Input1 n'a pas de `part def`.",
+                f"Déclarer exactement `part def {expected} {{ ... }}` et l'utiliser dans le bloc système.",
+            ))
 
 
 def _check_structure(model: SysMLModel, rep: SemanticReport) -> None:
@@ -108,6 +113,11 @@ def _check_connections(model: SysMLModel, assembly: Any, rep: SemanticReport, *,
 
     for si, sp, di, dp in assembly.connections:
         label = f"{si}.{sp} -> {di}.{dp}"
+        if si == di:
+            rep.errors.append(Issue(
+                "CONN-SELF", label, f"`{si}` est relié à lui-même : un flux doit aller d'une partie vers une autre.",
+                "Relier ce port à la partie qui consomme ou fournit réellement le flux.",
+            ))
         ends = []
         for inst, port, role in ((si, sp, "source"), (di, dp, "cible")):
             type_name = assembly.parts.get(inst)

@@ -242,6 +242,7 @@ class AgentSession:
         self._agent_question_pending = False
         self._review_trace: dict[str, Any] | None = None
         self._trace_log: list[dict[str, Any]] = []
+        self._modeler_runs = 0
         self.last_ungrounded_numeric_claims: list[dict[str, str]] = []
 
     # ------------------------------------------------------------------ helpers
@@ -566,6 +567,22 @@ class AgentSession:
             },
         }
 
+    MAX_MODELER_RUNS_PER_MESSAGE = 3
+
+    def _run_modeler_limited(self, instructions: str = "") -> dict[str, Any]:
+        """Lucid stop enforced by code: the orchestrator cannot loop on the modeler indefinitely."""
+        self._modeler_runs += 1
+        if self._modeler_runs > self.MAX_MODELER_RUNS_PER_MESSAGE:
+            return {
+                "ok": False,
+                "error": (
+                    f"Limite de {self.MAX_MODELER_RUNS_PER_MESSAGE} cycles de modélisation atteinte pour ce message. "
+                    "Arrête-toi et explique à l'utilisateur précisément ce qui bloque."
+                ),
+                "remaining_errors": self.blocking_issues(),
+            }
+        return run_modeler(self, instructions)
+
     # ------------------------------------------------------------- main entry
     def handle_message(
         self,
@@ -579,6 +596,7 @@ class AgentSession:
         if doc_name:
             self.doc_name = doc_name
         self._trace_log = []
+        self._modeler_runs = 0
 
         parts_text = user_text.strip()
         if attached_text.strip():
@@ -637,7 +655,7 @@ class AgentSession:
         log = self._logged
         handlers = {
             "run_elicitation": log(ORCHESTRATOR, "run_elicitation", lambda instructions="": run_elicitation(self, instructions)),
-            "run_modeler": log(ORCHESTRATOR, "run_modeler", lambda instructions="": run_modeler(self, instructions)),
+            "run_modeler": log(ORCHESTRATOR, "run_modeler", self._run_modeler_limited),
             "run_reviewer": log(ORCHESTRATOR, "run_reviewer", lambda: run_reviewer(self)),
             "compute_physics": log(ORCHESTRATOR, "compute_physics", self._tool_compute_physics),
             "validate_diagram": log(ORCHESTRATOR, "validate_diagram", self._tool_validate_diagram),
