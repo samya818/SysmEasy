@@ -81,3 +81,34 @@ def test_parse_function_call_response():
     assert len(res.tool_calls) == 1
     assert res.tool_calls[0].name == "calculate_mass"
     assert res.tool_calls[0].args == {"items": [1.5, 2.0]}
+
+
+def test_missing_thought_signature_is_filled_but_real_ones_are_kept():
+    from sysmeasy.contracts.gemini_tools_client import ensure_thought_signatures
+
+    history = [
+        {"role": "user", "parts": [{"text": "go"}]},
+        {"role": "model", "parts": [{"functionCall": {"name": "run_modeler", "args": {}}}]},
+        {"role": "user", "parts": [{"functionResponse": {"name": "run_modeler", "response": {}}}]},
+        {"role": "model", "parts": [
+            {"functionCall": {"name": "a", "args": {}}, "thoughtSignature": "REAL"},
+            {"functionCall": {"name": "b", "args": {}}},
+        ]},
+    ]
+    fixed = ensure_thought_signatures(history)
+    assert fixed[1]["parts"][0]["thoughtSignature"] == "skip_thought_signature_validator"
+    assert fixed[3]["parts"][0]["thoughtSignature"] == "REAL"
+    assert "thoughtSignature" not in fixed[3]["parts"][1]
+    assert "thoughtSignature" not in history[1]["parts"][0]
+
+
+def test_client_sticks_to_the_model_that_answered():
+    client = GeminiToolsClient(api_key="k", model="m1")
+    client.models = ["m1", "m2"]
+    with patch("urllib.request.urlopen") as urlopen:
+        urlopen.side_effect = [
+            __import__("urllib.error").error.HTTPError("u", 429, "quota", {}, BytesIO(b"{}")),
+        ] * 3 + [_FakeHTTPResponse({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})]
+        with patch("time.sleep"):
+            resp = client.chat_with_tools("sys", [{"role": "user", "parts": [{"text": "x"}]}])
+    assert resp.model == "m2" and client.models[0] == "m2"

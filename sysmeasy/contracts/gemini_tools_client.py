@@ -32,6 +32,31 @@ class AgentTurnResponse:
     model: str = ""
 
 
+_DUMMY_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
+
+
+def ensure_thought_signatures(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return a copy of the history where every model turn that calls functions carries a signature.
+
+    Gemini 3 models reject a history whose first `functionCall` part of a turn has no
+    `thoughtSignature` (HTTP 400). Real signatures are kept untouched; only turns that lost
+    theirs (history built by another model, or by a retry on a fallback model) get the
+    documented placeholder that skips validation.
+    """
+    fixed: list[dict[str, Any]] = []
+    for content in contents:
+        parts = content.get("parts") or []
+        if content.get("role") != "model" or not any("functionCall" in p for p in parts):
+            fixed.append(content)
+            continue
+        new_parts = [dict(p) for p in parts]
+        first_call = next(p for p in new_parts if "functionCall" in p)
+        if not first_call.get("thoughtSignature") and not first_call.get("thought_signature"):
+            first_call["thoughtSignature"] = _DUMMY_THOUGHT_SIGNATURE
+        fixed.append({**content, "parts": new_parts})
+    return fixed
+
+
 class GeminiToolsClient:
     """Lightweight Gemini REST client supporting multi-turn tool calling."""
 
@@ -55,7 +80,7 @@ class GeminiToolsClient:
         """Send conversation contents + tool declarations and return parsed response."""
         body: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
-            "contents": contents,
+            "contents": ensure_thought_signatures(contents),
             "generationConfig": {"temperature": temperature},
         }
         if tools:
@@ -80,6 +105,9 @@ class GeminiToolsClient:
                 try:
                     with urllib.request.urlopen(req, timeout=90) as resp:
                         data = json.loads(resp.read().decode("utf-8"))
+                    # Stay on the model that answered: switching models in the middle of a
+                    # tool-calling conversation breaks the thought signatures of the history.
+                    self.models = [mdl] + [m for m in self.models if m != mdl]
                     return self._parse_response(data, mdl)
                 except urllib.error.HTTPError as exc:
                     detail = exc.read().decode("utf-8", errors="ignore")[:300]
