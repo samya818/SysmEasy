@@ -64,13 +64,46 @@ def test_review_rejects_assumption_without_exact_user_approval():
         )
     )
 
-    with pytest.raises(SpecificationGapReviewError, match="citation exacte"):
-        review_specification(
-            client,
-            "Machine testing system.",
-            clarification_answers=("I do not know the power.",),
-        )
+    result = review_specification(
+        client,
+        "Machine testing system.",
+        clarification_answers=("I do not know the power.",),
+    )
+    assert result.approved_assumptions == ()
     assert len(client.requests) == 2
+
+
+def test_review_drops_gaps_whose_citation_stays_unverifiable_after_retry():
+    bad = (
+        '{"blocking_gaps":[{"topic":"Brake","reason":"Safety.","question":"Brake pedal?",'
+        '"source_evidence":"press the brake pedal"}],'
+        '"non_blocking_gaps":[{"gap":"Unknown ratio.","source_evidence":"Machine testing"}],'
+        '"approved_assumptions":[]}'
+    )
+    client = _FakeReviewClient(AgentTurnResponse(text=bad), AgentTurnResponse(text=bad))
+
+    result = review_specification(client, "Machine testing system.")
+
+    assert result.blocking_gaps == ()
+    assert result.non_blocking_gaps == ("Unknown ratio. (extrait source : « Machine testing »)",)
+
+
+def test_review_tolerates_control_characters_and_surrounding_prose():
+    text = 'Voici la revue :\n{"blocking_gaps":[],"non_blocking_gaps":[{"gap":"a\tb","source_evidence":"Machine"}],' \
+           '"approved_assumptions":[]}\nFin.'
+    client = _FakeReviewClient(AgentTurnResponse(text=text))
+
+    result = review_specification(client, "Machine testing system.")
+
+    assert len(result.non_blocking_gaps) == 1
+    assert len(client.requests) == 1
+
+
+def test_review_prompt_keeps_the_source_abstraction_level():
+    from sysmeasy.elicitation.specification_gap_detector import _SYSTEM_PROMPT
+
+    assert "niveau d'abstraction" in _SYSTEM_PROMPT
+    assert "symbolique" in _SYSTEM_PROMPT
 
 
 def test_review_accepts_verbatim_evidence_across_whitespace_variations():

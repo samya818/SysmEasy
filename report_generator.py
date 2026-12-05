@@ -205,6 +205,7 @@ def generate_dynamic_pdf_report(canonical: dict, output_path: str, doc_name: str
     ))
     story.append(Spacer(1, 6))
     all_views = [
+        ("general", "Vue générale SysML v2"),
         ("packages", "Diagramme de packages"),
         ("req", "Diagramme d'exigences (REQ)"),
         ("uc", "Cas d'utilisation (Use Case)"),
@@ -218,6 +219,8 @@ def generate_dynamic_pdf_report(canonical: dict, output_path: str, doc_name: str
     produced_types = {str(d.get("type", "")).lower() for d in diagrams}
     if "context_bdd" in produced_types:
         produced_types.add("bdd")
+    if "seq" in produced_types:
+        produced_types.add("sd")
     cov_rows = [[
         Paragraph("<b>Type</b>", st["bold"]),
         Paragraph("<b>Vue</b>", st["bold"]),
@@ -246,7 +249,7 @@ def generate_dynamic_pdf_report(canonical: dict, output_path: str, doc_name: str
     n_present = sum(1 for vt, _ in all_views if vt in produced_types)
     story.append(Paragraph(
         f"Sélection PBSE/MBSE : {n_present} vue(s) produite(s) sur {len(all_views)} possibles "
-        "(2 à 4 vues ciblées sont sélectionnées selon le profil du système).",
+        "(1 à 4 vues ciblées : la vue principale d'abord, puis seulement les vues qui apportent une information nouvelle).",
         st["note"]
     ))
 

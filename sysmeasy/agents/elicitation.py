@@ -13,10 +13,11 @@ PROMPT = """Tu es l'Agent 2 de SysmEasy : le guichet unique des exigences.
 À partir du cahier des charges, des réponses de l'utilisateur et des arbitrages déjà validés, tu produis le contrat Input1 en appelant `save_input1`.
 
 Règles :
-- Une exigence par besoin vérifiable, identifiants REQ-01, REQ-02… Reformule pour qu'elle soit testable, sans ajouter de valeur absente de la source.
-- `components` : les sous-systèmes fonctionnels et les éléments physiques nécessaires (alimentation, actionneurs, capteurs, commande, éléments entraînés…), chacun avec une courte description de son rôle.
-- Ne mets dans `assumptions` que des hypothèses présentes dans `approved_assumptions`.
-- Si une information indispensable à la modélisation manque (et qu'elle ne figure pas dans les réponses utilisateur), appelle `request_clarification` avec des questions courtes au lieu d'inventer.
+- Une exigence par besoin vérifiable, identifiants REQ-01, REQ-02… Reformule pour qu'elle soit testable, sans ajouter de valeur absente de la source. Garde la langue de la source.
+- `components` : uniquement les blocs (parties physiques ou logiques) que la source nomme ou décrit explicitement, avec le nom employé par la source et une courte description de leur rôle. N'ajoute aucun bloc « nécessaire » que la source ne mentionne pas (alimentation, contrôleur, capteur, interface…).
+- Si la source décrit un enchaînement d'actions, un calcul, des contraintes, des états ou des échanges de messages sans nommer de blocs, `components` peut rester vide : ces éléments seront modélisés comme actions, calculs, contraintes, états ou items.
+- Les hypothèses approuvées par l'utilisateur sont ajoutées automatiquement au contrat : ne les recopie pas.
+- N'appelle `request_clarification` que si le modèle demandé ne peut pas être écrit sans inventer un élément qu'il doit contenir. Une valeur numérique, une technologie, une condition ou un détail d'implémentation que la source ne mentionne pas n'est pas une raison de bloquer : reste au niveau d'abstraction de la source.
 - Si `current_input1` existe et que `instructions` décrit une modification, appelle `save_input1` avec le contrat complet mis à jour (la version s'incrémente).
 Termine par une phrase de synthèse."""
 
@@ -46,7 +47,6 @@ TOOLS: list[dict[str, Any]] = [
                     },
                 },
                 "ambiguities": {"type": "ARRAY", "items": {"type": "STRING"}},
-                "assumptions": {"type": "ARRAY", "items": {"type": "STRING"}},
             },
             "required": ["project_name", "description", "requirements"],
         },

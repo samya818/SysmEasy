@@ -27,10 +27,11 @@ from sysmeasy.contracts.input1_v3 import Component, Input1, Requirement
 from sysmeasy.elicitation.specification_gap_detector import review_specification
 from sysmeasy.livrable2_pipeline import Livrable2Result
 from sysmeasy.methodology.diagram_renderer import parse_sysml_code, render_selected_diagrams
-from sysmeasy.methodology.diagram_selector import DiagramPlan, DiagramSpec, VALID_DIAGRAM_TYPES
+from sysmeasy.methodology.diagram_selector import VALID_DIAGRAM_TYPES, DiagramPlan, DiagramSpec
 from sysmeasy.validation.antlr_compiler import check_sysml_syntax
 from sysmeasy.verification.numeric_provenance import find_ungrounded_numeric_claims
 from sysmeasy.verification.semantic_checks import check_model_semantics
+from sysmeasy.verification.sysml_tree import sequence_graphs, walk
 
 ORCHESTRATOR = "Agent 7 (orchestrateur)"
 
@@ -42,7 +43,11 @@ Déroulé :
 2. `run_modeler` (Agent 3, contrôlé par l'Agent 4) écrit le modèle. S'il échoue, relance-le avec les erreurs restantes en `instructions`.
 3. `run_reviewer` (Agent 6) relit le modèle. Si `non_conforme`, relance `run_modeler` avec les problèmes cités en `instructions`, puis `run_reviewer`. Au bout de 3 cycles sans succès, arrête-toi et explique précisément ce qui bloque (arrêt lucide).
 4. `compute_physics` seulement si Input1 ou la source donnent des masses / puissances chiffrées.
-5. `generate_pdf_report` avec 3 ou 4 vues : `context_bdd` (hiérarchie système -> sous-systèmes) et `req` (exigences) toujours, `ibd` si au moins 2 sous-systèmes, `stm` si des états sont modélisés, `act` si une séquence d'actions est modélisée, `par` si des budgets chiffrés sont critiques. Utilise `validate_diagram` en cas de doute.
+5. `generate_pdf_report` avec 1 à 4 vues. Choisis d'abord la vue principale : celle qui montre, complet, le cœur de ce que décrit la source, comme un ingénieur le dessinerait :
+   - structure, composition, attributs, spécialisation, ports ou interfaces -> `general` (vue générale SysML v2) ;
+   - parties assemblées qui échangent par connexions ou flux -> `ibd` ;
+   - états / modes -> `stm` ; enchaînement d'actions, décisions, boucles, calculs pas à pas -> `act` ; messages entre participants -> `seq` ; exigences paramétrées (sujet, contraintes) -> `req`.
+   N'ajoute une vue secondaire que si elle montre une information absente de la vue principale (`req` si la traçabilité est demandée, `par` si des budgets chiffrés sont critiques, `context_bdd` pour une hiérarchie de définitions). Une vue complète vaut mieux que plusieurs vues redondantes. Utilise `validate_diagram` en cas de doute.
 6. Pour une modification demandée par l'utilisateur : `run_elicitation` avec la demande en `instructions` (nouvelle version d'Input1), puis `run_modeler` avec « évolution : ne modifier que les blocs concernés », puis la revue.
 
 Dans ta réponse finale, cite uniquement les valeurs renvoyées par les outils. Réponds en français clair et concis."""
@@ -92,13 +97,13 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
         "description": "Indique si une vue peut être dessinée fidèlement à partir du modèle actuel.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {"diagram_type": {"type": "STRING", "description": "context_bdd, req, ibd, stm, act, par ou uc."}},
+            "properties": {"diagram_type": {"type": "STRING", "description": "general, context_bdd, req, ibd, stm, act, seq, par ou uc."}},
             "required": ["diagram_type"],
         },
     },
     {
         "name": "generate_pdf_report",
-        "description": "Génère le rapport PDF. Refusé tant que le modèle n'a pas passé l'Agent 4 et l'Agent 6.",
+        "description": "Génère le rapport PDF (1 à 4 vues, la vue principale en premier). Refusé tant que le modèle n'a pas passé l'Agent 4 et l'Agent 6.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -319,12 +324,7 @@ class AgentSession:
         ambiguities: list[str] | None = None,
         assumptions: list[str] | None = None,
     ) -> dict[str, Any]:
-        unapproved = [item for item in (assumptions or []) if item not in self._approved_assumptions]
-        if unapproved:
-            return {
-                "ok": False,
-                "error": "Hypothèse non enregistrée : l'accord utilisateur correspondant n'a pas été vérifié par la revue préalable.",
-            }
+        ignored = [item for item in (assumptions or []) if item not in self._approved_assumptions]
         version, prev = self._next_version()
         try:
             inp = Input1(
@@ -341,7 +341,20 @@ class AgentSession:
         except ValidationError as exc:
             return {"ok": False, "errors": json.loads(exc.json())}
         self.input1 = inp
-        return {"ok": True, "version": inp.version, "previous_version": inp.previous_version, "requirements_count": len(inp.requirements)}
+        result: dict[str, Any] = {
+            "ok": True,
+            "version": inp.version,
+            "previous_version": inp.previous_version,
+            "requirements_count": len(inp.requirements),
+            "assumptions_recorded": list(inp.assumptions),
+        }
+        if ignored:
+            result["ignored_assumptions"] = ignored
+            result["note"] = (
+                "Hypothèses non approuvées par l'utilisateur ignorées : seules les hypothèses validées "
+                "par la revue préalable sont enregistrées (automatiquement)."
+            )
+        return result
 
     def _tool_check_sysml(self, sysml_code: str) -> dict[str, Any]:
         syntax_ok, syntax_errors = check_sysml_syntax(sysml_code)
@@ -430,10 +443,20 @@ class AgentSession:
         def errors_with(prefixes: tuple[str, ...]) -> list[str]:
             return [f"{e['code']} {e['element']}" for e in sem_errors if e["code"].startswith(prefixes)]
 
+        if diagram_type == "general":
+            if not any(el.name and not re.fullmatch(r"(?i)req[-_ ]?\d+", el.name) for el, _ in walk(model.tree)
+                       if el.kind not in ("root", "package", "feature")):
+                return False, "Aucune définition ni usage à montrer hors exigences."
+            return True, "Vue générale disponible (définitions, usages et relations du modèle)."
         if diagram_type == "context_bdd":
-            if model.root() is None and len(model.part_defs) != 1:
+            linked = any(p.specializes for p in model.part_defs.values())
+            if model.root() is None and len(model.part_defs) != 1 and not linked:
                 return False, "Aucun bloc système ne compose les sous-systèmes : la hiérarchie BDD est vide."
-            return True, "Hiérarchie système -> sous-systèmes disponible."
+            return True, "Hiérarchie des définitions disponible."
+        if diagram_type == "seq":
+            if not sequence_graphs(model.tree):
+                return False, "Il faut des messages (`message m of T from a.e to b.e;`) entre parties."
+            return True, "Séquence de messages disponible."
         if diagram_type in ("req", "uc"):
             if not model.requirements:
                 return False, "Aucune requirement def dans le modèle."
@@ -451,9 +474,11 @@ class AgentSession:
             bad = errors_with(("STM-",))
             return (not bad, "Machine à états complète." if not bad else f"États / transitions à corriger : {bad}")
         if diagram_type == "act":
-            if not any(len(af.actions) >= 2 and af.successions for af in model.action_flows):
-                return False, "Il faut un action def avec au moins 2 actions ordonnées (first a then b)."
-            return True, "Séquence d'actions disponible."
+            if not any((len(af.actions) >= 2 and af.successions) or any(a.startswith("loop#") for a in af.actions)
+                       for af in model.action_flows):
+                return False, "Il faut un enchaînement d'au moins 2 actions (first/then, succession, flow) ou une boucle."
+            bad = errors_with(("ACT-",))
+            return (not bad, "Enchaînement d'actions disponible." if not bad else f"Actions à corriger : {bad}")
         if diagram_type == "par":
             if self.last_physics.get("status") != "complet":
                 return False, "Bilan physique absent ou incomplet (compute_physics)."
@@ -465,8 +490,8 @@ class AgentSession:
         return {"ok": ok, "diagram_type": diagram_type, "reason": reason}
 
     def _tool_generate_pdf_report(self, methodology: str, diagrams: list[dict[str, Any]]) -> dict[str, Any]:
-        if not (2 <= len(diagrams) <= 4):
-            return {"ok": False, "error": f"Le rapport doit contenir entre 2 et 4 diagrammes (reçu: {len(diagrams)})."}
+        if not (1 <= len(diagrams) <= 4):
+            return {"ok": False, "error": f"Le rapport doit contenir entre 1 et 4 diagrammes (reçu: {len(diagrams)})."}
         if self.input1 is None:
             return {"ok": False, "error": "Appelez d'abord run_elicitation (Input1 absent)."}
         blocking = self.blocking_issues()
