@@ -217,12 +217,28 @@ def test_save_input1_preserves_arbitrages_and_assumptions(tmp_path):
     assert session.input1.assumptions == assumptions
 
 
+def test_save_input1_never_deadlocks_on_reworded_assumptions(tmp_path):
+    session = AgentSession(output_dir=str(tmp_path), session_id="no-deadlock", client=_FakeGeminiClient([]))
+    approved = "Frein requis au démarrage. (accord utilisateur : « oui »)"
+    session._approved_assumptions = [approved]
+    result = session._tool_save_input1(
+        "Vehicule", "Gestion de l'alimentation.",
+        [{"id": "REQ-01", "text": "Démarrer le véhicule."}],
+        assumptions=["Le frein doit être appuyé pour démarrer.", "Batterie 12 V."],
+    )
+    assert result["ok"] is True
+    assert session.input1.assumptions == [approved]
+    assert result["ignored_assumptions"] == ["Le frein doit être appuyé pour démarrer.", "Batterie 12 V."]
+
+
 def test_session_rejects_more_than_4_diagrams(tmp_path):
     session = AgentSession(output_dir=str(tmp_path), session_id="t4", client=_FakeGeminiClient([]))
     session._tool_save_input1("Test", "Desc", [{"id": "REQ-01", "text": "R1"}])
     bad = session._tool_generate_pdf_report("MagicGrid", [{"type": "ibd", "title": f"D{i}", "comment": "c"} for i in range(5)])
     assert bad["ok"] is False
-    assert "2 et 4" in bad["error"]
+    assert "1 et 4" in bad["error"]
+    none = session._tool_generate_pdf_report("MagicGrid", [])
+    assert none["ok"] is False
 
 
 def test_check_sysml_flags_missing_colon(tmp_path):

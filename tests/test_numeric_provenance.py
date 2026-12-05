@@ -1,7 +1,10 @@
+from __future__ import annotations
+
 from unittest.mock import patch
 
+from sysmeasy.agents.modeler import PROMPT as MODELER_PROMPT
+from sysmeasy.agents.reviewer import PROMPT as REVIEWER_PROMPT
 from sysmeasy.contracts.agent_session import AgentSession
-
 
 _SYSML_WITH_NUMBERS = """package 'MachineTest' {
     part def MachineSousTest {
@@ -109,5 +112,44 @@ def test_model_cannot_self_approve_an_assumption(tmp_path):
         assumptions=["MachineSousTest.mass_kg = 150.0 kg, hypothèse."],
     )
 
-    assert result["ok"] is False
-    assert "accord utilisateur" in result["error"]
+    assert result["ok"] is True
+    assert session.input1.assumptions == []
+    assert result["ignored_assumptions"] == ["MachineSousTest.mass_kg = 150.0 kg, hypothèse."]
+    claims = session._tool_check_sysml(
+        "package 'MachineTest' { requirement def 'REQ-01' { doc /* R */ } "
+        "part def MachineSousTest { attribute mass_kg : Real = 150.0; } satisfy 'REQ-01' by MachineSousTest; }"
+    )["ungrounded_numeric_claims"]
+    assert claims and claims[0]["value"] == "150.0"
+
+
+def test_ungrounded_string_attribute_is_flagged(tmp_path):
+    session = _session(tmp_path)
+    code = (
+        "package 'MachineTest' { "
+        "requirement def 'REQ-01' { doc /* R */ } "
+        'part def MachineSousTest { attribute rig : String = "3-axis motorized rig"; } '
+        "satisfy 'REQ-01' by MachineSousTest; }"
+    )
+    res = session._tool_check_sysml(code)
+    assert res["grounding_ok"] is False
+    assert any(c["attribute"] == "rig" and "3-axis motorized rig" in c["value"] for c in res["ungrounded_numeric_claims"])
+
+
+def test_source_supported_string_and_symbolic_attribute_pass(tmp_path):
+    session = _session(tmp_path)
+    session._source_specification = "Réinitialisation quotidienne à 11:59:00 selon le profil nominal."
+    code = (
+        "package 'MachineTest' { "
+        "requirement def 'REQ-01' { doc /* R */ } "
+        'part def MachineSousTest { attribute resetTime : String = "11:59:00"; attribute drag = Cd * v; } '
+        "satisfy 'REQ-01' by MachineSousTest; }"
+    )
+    res = session._tool_check_sysml(code)
+    assert res["grounding_ok"] is True
+    assert res["ungrounded_numeric_claims"] == []
+
+
+def test_agent_prompts_avoid_copyable_toy_examples():
+    for forbidden in ("CmdMarche", "CmdArret", "action a1", "state def Modes"):
+        assert forbidden not in MODELER_PROMPT
+    assert "numérique ou chaîne" in REVIEWER_PROMPT.lower()

@@ -10,27 +10,36 @@ from sysmeasy.verification.sysml_model import sysml_identifier
 
 AGENT_NAME = "Agent 3 (modélisation)"
 
-PROMPT = """Tu es l'Agent 3 de SysmEasy : tu écris le modèle SysML v2 textuel à partir d'Input1.
-Après chaque version complète du modèle, appelle `check_sysml` (Agent 4 : grammaire ANTLR, règles structurelles, traçabilité, provenance des nombres) et corrige TOUTES les erreurs signalées. Termine seulement quand `all_ok` est vrai.
+PROMPT = """Tu es l'Agent 3 de SysmEasy : tu écris le modèle SysML v2 textuel à partir d'Input1 et de la source.
+Après chaque version complète du modèle, appelle `check_sysml` (Agent 4 : grammaire ANTLR, règles structurelles, traçabilité, provenance des attributs) et corrige TOUTES les erreurs signalées. Termine seulement quand `all_ok` est vrai.
 
-Syntaxe attendue :
-- `package 'NomProjet' { private import ScalarValues::*; ... }`
-- `port def PowerPort;` `port def SignalPort;` `port def MechanicalPort;` … selon les flux réels.
-- `part def Bloc { in port p_x_in : SignalPort; out port p_y_out : PowerPort; }`
-- Un bloc système unique qui compose les sous-systèmes (hiérarchie BDD) et les relie (IBD) :
-  `part def NomSysteme { part a : A; part b : B; connect a.p_out to b.p_in; }`
-- `requirement def 'REQ-01' { doc /* texte de l'exigence */ }` pour CHAQUE exigence d'Input1, puis `satisfy 'REQ-01' by <bloc qui la réalise>;`.
-- Comportement décrit (modes, états) : `state def Modes { entry; then Repos; state Repos; state Marche; transition t1 first Repos accept CmdMarche then Marche; ... }` avec un `attribute def CmdMarche;` par déclencheur. Chaque état doit être atteignable et chaque changement d'état doit avoir sa transition.
-- Séquence de fonctions décrite : `action def Cycle { action a1; action a2; first a1 then a2; }`.
+Syntaxe SysML v2 supportée (choisis uniquement les constructions que la source justifie) :
+- Package et imports : `package '<NomProjet>' { private import ScalarValues::*; ... }` (ajoute `ISQ::*;` / `SI::*;` si grandeurs physiques).
+- Exigences et traçabilité (toujours requis pour Input1) :
+  `requirement def 'REQ-01' { doc /* texte de l'exigence */ }` puis `satisfy 'REQ-01' by <élément qui la réalise>;`.
+  Une exigence paramétrée peut aussi porter `subject <x> : <Type>;`, `attribute ...;`, `require constraint { ... }`, `assume constraint { ... }`.
+- Structure, spécialisation, composition imbriquée et multiplicités :
+  `attribute def <TypeAttr> { ... }`, `item def <Item>;`, `part def <SousType> :> <Base>;`, `ref part <r> : <Type>;`.
+  Composition imbriquée avec multiplicités quand la source décrit des sous-ensembles ou quantités :
+  `part def <Systeme> { part <sous> : <Sous>[1] { part <elem> : <Elem>[2]; } }`
+- Liaisons et ports :
+  * Assemblage mécanique ou connexion symétrique sans flux orienté : `connection def <Liaison> { end <a_end> : <TypeA>[1]; end <b_end> : <TypeB>[1]; }` ou `connect <a> to <b>;` directement (sans inventer de ports directionnels).
+  * Port composite bidirectionnel (flux multiples + attributs sur une même interface) : `port def <PortA> { attribute <attr> : <Type>; out item <fluxOut> : <Item>; in item <fluxIn> : <Item>; }` et `interface def <Itf> { end <p1> : <PortA>; end <p2> : <PortB>; }`.
+  * Ports directionnels typés (`port def <TypePort>;`, `in port` / `out port`, `connect <a>.<p_out> to <b>.<p_in>;`) quand la source décrit des flux orientés entre sous-systèmes ; un port `in` distinct par flux entrant.
+- Comportement par actions (UNIQUEMENT si la source décrit un enchaînement d'actions, un workflow, une boucle ou un calcul) :
+  `action def <Workflow> { in <x> : <Type>; out <y> : <Type>; action <etape1> : <Op1>; action <etape2> : <Op2>; first <etape1> then <etape2>; }`
+  Tu peux utiliser `flow from <a.out> to <b.in>;`, `merge`, `decide; if <cond> then <cible1>; if <cond2> then <cible2>;`, `for <i> in 1..<N> { ... }`, `assign ... := ...;`, `calc def <F> { ... }`, `constraint def <C> { ... }`.
+- Machine à états (UNIQUEMENT si la source décrit des états, modes et transitions) :
+  `attribute def <Evenement>;` puis `state def <NomMachine> { entry; then <EtatInitial>; state <Etat1> { entry <op>; do action <act>; exit action <fin>; } state <Etat2>; transition <t> first <Etat1> accept <Evenement> then <Etat2>; }` (ou `accept after ...`, `accept at ...`).
 
-Règles de modélisation :
-- Chaque composant d'Input1 a son `part def` dont le nom est EXACTEMENT celui donné dans `required_part_defs` (ne le raccourcis pas, ne le modifie pas) ; il est utilisé dans le bloc système.
-- Un bloc n'est jamais relié à lui-même : un flux va toujours d'une partie vers une autre.
-- Chaque partie du bloc système est reliée au reste par au moins un flux réel (énergie, signal, effort mécanique, matière). Exemple : un actionneur transmet un effort à l'élément qu'il entraîne.
-- Un flux va d'un port `out` vers un port `in` du même type. Chaque flux entrant a son propre port `in` : deux signaux différents n'arrivent jamais sur le même port.
-- N'écris un attribut numérique que si la valeur figure dans la source, une réponse utilisateur ou une hypothèse approuvée. Une inconnue n'est jamais écrite 0.0.
-- N'invente ni composant, ni état, ni transition absents de la source ; s'il manque une information indispensable, termine par un message commençant par « BLOQUÉ : » qui dit ce qui manque.
-- Pour une évolution (instructions), modifie seulement les blocs concernés et garde le reste du modèle actuel."""
+Règles strictes anti-invention :
+- Chaque élément de `required_part_defs` (si non vide) doit apparaître dans le modèle avec ce nom exact.
+- Si `required_part_defs` est vide et que la source décrit seulement un workflow, un calcul, des contraintes ou une machine à états, ne fabrique PAS de `part def` matériels artificiels.
+- N'ajoute ni `part def`, ni port, ni `state def`, ni `action def`, ni attribut (numérique ou chaîne entre guillemets) absent de la source, des réponses utilisateur ou des hypothèses approuvées.
+- Une valeur inconnue n'est jamais chiffrée (`0.0` ou chaîne inventée interdite) ; reste symbolique (ex. `attribute <nom> : Real;`).
+- Un bloc n'est jamais relié à lui-même ; n'invente pas de flux entre deux parties s'il s'agit d'une simple composition.
+- Si une information indispensable manque pour écrire le modèle sans inventer, termine par « BLOQUÉ : ... ».
+- Pour une évolution (`instructions`), modifie seulement les blocs concernés et garde le reste du modèle actuel."""
 
 TOOLS: list[dict[str, Any]] = [
     {

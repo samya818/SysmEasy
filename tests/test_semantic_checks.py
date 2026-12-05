@@ -119,10 +119,113 @@ def test_missing_requirement_and_component_are_cited_by_id():
     assert rep.missing_components == ["Batterie"]
 
 
-def test_no_system_block_is_an_error_when_several_parts():
-    code = "package P { part def A { } part def B { } }"
+def test_no_system_block_is_an_error_when_directed_ports_wait_for_an_assembly():
+    code = """package P {
+    port def S;
+    part def A { out port o : S; }
+    part def B { in port i : S; }
+}"""
     rep = check_model_semantics(code)
     assert "STRUCT-NO-ROOT" in _codes(rep)
+
+
+def test_definition_library_without_assembly_is_only_a_warning():
+    code = "package P { part def A { } part def B { } }"
+    rep = check_model_semantics(code)
+    assert "STRUCT-NO-ROOT" not in _codes(rep)
+    assert "STRUCT-NO-ROOT" in {w.code for w in rep.warnings}
+
+
+def test_pure_composition_is_not_an_isolation_error():
+    code = """package P {
+    part def Vehicle { attribute mass : Real; part eng : Engine; part gearbox : Gearbox; ref part driver : Person; }
+    part def Engine;
+    part def Gearbox;
+    part def Person;
+}"""
+    rep = check_model_semantics(code, [], [{"name": "Engine"}, {"name": "Person"}])
+    assert rep.ok, rep.errors
+    assert "STRUCT-COMPOSITION-ONLY" in {w.code for w in rep.warnings}
+
+
+def test_engineer_style_structures_pass_agent4():
+    wheel = """package 'Wheel' {
+    part def WheelHubAssembly; part def WheelAssembly; part def Tire; part def TireBead;
+    part def Wheel; part def TireMountingRim; part def LugBoltMountingHole; part def Hub;
+    part def LugBoltThreadableHole; part def LugBoltJoint;
+    connection def PressureSeat { end bead : TireBead[1]; end mountingRim : TireMountingRim[1]; }
+    part wheelHubAssembly : WheelHubAssembly {
+        part wheel : WheelAssembly[1] {
+            part t : Tire[1] { part bead : TireBead[2]; }
+            part w : Wheel[1] { part rim : TireMountingRim[2]; part mountingHoles : LugBoltMountingHole[5]; }
+            connection : PressureSeat connect bead references t.bead to mountingRim references w.rim;
+        }
+        part lugBoltJoints : LugBoltJoint[0..5];
+        part hub : Hub[1] { part h : LugBoltThreadableHole[5]; }
+        connect lugBoltJoints to wheel.w;
+        connect lugBoltJoints to hub.h;
+    }
+}"""
+    fuel = """package 'Fuel' {
+    attribute def Temp; part def Fuel;
+    port def FuelOutPort { attribute temperature : Temp; out item fuelSupply : Fuel; in item fuelReturn : Fuel; }
+    port def FuelInPort { attribute temperature : Temp; in item fuelSupply : Fuel; out item fuelReturn : Fuel; }
+    part def FuelTankAssembly { port fuelTankPort : FuelOutPort; }
+    part def Engine { port engineFuelPort : FuelInPort; }
+    part def Vehicle;
+    interface def FuelInterface { end supplierPort : FuelOutPort; end consumerPort : FuelInPort; }
+    part vehicle : Vehicle {
+        part tankAssy : FuelTankAssembly;
+        part eng : Engine;
+        interface : FuelInterface connect supplierPort ::> tankAssy.fuelTankPort to consumerPort ::> eng.engineFuelPort;
+        flow of Fuel from eng.engineFuelPort.fuelReturn to tankAssy.fuelTankPort.fuelReturn;
+    }
+}"""
+    for code, comps in ((wheel, [{"name": "Tire"}, {"name": "Hub"}]), (fuel, [{"name": "Fuel tank assembly"}, {"name": "Engine"}])):
+        rep = check_model_semantics(code, [], comps)
+        assert rep.ok, rep.errors
+    model = parse_model(wheel)
+    assert model.root().name == "wheelHubAssembly"
+    assert model.root().multiplicities["lugBoltJoints"] == "[0..5]"
+
+
+def test_incompatible_composite_ports_are_rejected():
+    code = """package P {
+    item def Fuel;
+    port def A { out item f : Fuel; }
+    port def B { out item f : Fuel; }
+    part def X { port a : A; }
+    part def Y { port b : B; }
+    part s : S { part x : X; part y : Y; connect x.a to y.b; }
+    part def S;
+}"""
+    assert "CONN-TYPE" in _codes(check_model_semantics(code))
+
+
+def test_component_may_be_modelled_as_any_definition():
+    code = "package P { attribute def VehicleStatus { attribute gear : Integer; } action def Focus; }"
+    rep = check_model_semantics(code, [], [{"name": "Vehicle status"}, {"name": "Focus"}])
+    assert rep.missing_components == []
+
+
+def test_shorthand_state_transitions_are_understood():
+    code = """package P {
+    attribute def StartSig; attribute def OnSig; attribute def OffSig;
+    state vehicleStates {
+        entry; then off;
+        state off;
+        accept StartSig then starting;
+        state starting;
+        accept OnSig then on;
+        state on { entry action selfTest; do action providePower; }
+        accept OffSig then off;
+    }
+}"""
+    rep = check_model_semantics(code)
+    assert rep.ok, rep.errors
+    sm = parse_model(code).state_machines[0]
+    assert sm.initial == "off"
+    assert ("on", "OffSig", "off") in sm.transitions
 
 
 def test_direction_and_type_mismatch():

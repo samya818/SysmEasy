@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from sysmeasy.contracts.llm_provider import LLMProvider, detect_env_llm_provider
 from sysmeasy.livrable2_pipeline import Livrable2Result
 
-VALID_DIAGRAM_TYPES = ("context_bdd", "req", "uc", "ibd", "stm", "act", "par")
+VALID_DIAGRAM_TYPES = ("general", "context_bdd", "req", "uc", "ibd", "stm", "act", "seq", "par")
 
 MOTTE_METHODOLOGY_PROMPT = """Tu es un architecte MBSE expert en MagicGrid, HarmonySE et ARCADIA (4 piliers SysML : Requirements, Structure, Behavior, Parameters).
 À partir d'un cahier des charges résumé, choisis **3 diagrammes complémentaires par défaut** (2 si CDC simple/partiel, 4 max uniquement si budgets chiffrés ET modes sont tous deux critiques, jamais plus de 4, sans redondance) :
@@ -76,7 +76,7 @@ class DiagramSpec:
 
 @dataclass(frozen=True)
 class DiagramPlan:
-    """Selected methodology and ordered list of diagrams (2 to 4)."""
+    """Selected methodology and ordered list of diagrams (1 to 4)."""
 
     methodology: str
     diagrams: list[DiagramSpec]

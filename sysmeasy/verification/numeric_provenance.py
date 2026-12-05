@@ -1,4 +1,4 @@
-"""Verify source or approved-assumption support for physical SysML literals."""
+"""Verify source or approved-assumption support for literal SysML attributes."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 
+from sysmeasy.verification.sysml_tree import parse_tree, walk
 
 _PART_DEF_RE = re.compile(r"part\s+def\s+(\w+)\s*\{(.*?)\}", re.DOTALL)
 _ATTRIBUTE_RE = re.compile(
@@ -106,24 +107,53 @@ def find_ungrounded_numeric_claims(
                     "reason": "Valeur absente de la source et des hypothèses explicitement approuvées.",
                 })
 
-    # Every other numeric attribute (tension, capacité, couple, durée…) must at least
-    # appear as a number in the source, a user answer or an approved assumption.
+    # Every other literal attribute (numeric or quoted string) must appear
+    # in the source, a user answer or an approved assumption.
+    provenance_texts = (source_text, *approved_assumptions)
     known_numbers = {
         _number(raw)
-        for text in (source_text, *approved_assumptions)
+        for text in provenance_texts
         for raw in re.findall(r"(?<![\w.])[-+]?[0-9]+(?:[.,][0-9]+)?", text)
     }
-    masked = re.sub(r"/\*.*?\*/", " ", sysml_source, flags=re.DOTALL)
-    for owner, body in re.findall(r"(?:part|requirement|attribute|item|port)\s+def\s+('?[\w-]+'?)\s*\{(.*?)\}", masked, re.DOTALL):
-        for attribute, value in re.findall(r"attribute\s+(\w+)\s*(?::\s*[\w:]+)?\s*=\s*([-+]?[0-9]+(?:[.,][0-9]+)?)", body):
-            if attribute in _FIELD_UNITS:
+    normalized_provenance = " ".join(
+        re.findall(r"[a-z0-9]+", _normalize(" ".join(provenance_texts)))
+    )
+    seen: set[tuple[str, str, str]] = {(c["component"], c["attribute"], c["value"]) for c in claims}
+    tree = parse_tree(sysml_source)
+    for el, parent in walk(tree):
+        if el.kind != "attribute" or not el.value:
+            continue
+        owner_name = (parent.name if parent and parent.name else "Model").strip("'")
+        attr_name = el.name or "attribute"
+        raw_val = el.value.strip()
+
+        num_match = re.fullmatch(r"([-+]?)\s*([0-9]+(?:[.,][0-9]+)?)", raw_val)
+        if num_match:
+            compact = f"{num_match.group(1)}{num_match.group(2)}"
+            if attr_name in _FIELD_UNITS and parent and parent.is_def and parent.kind == "part":
                 continue
-            if _number(value) not in known_numbers:
+            if _number(compact) not in known_numbers and (owner_name, attr_name, compact) not in seen:
+                seen.add((owner_name, attr_name, compact))
                 claims.append({
-                    "component": owner.strip("'"),
-                    "attribute": attribute,
-                    "value": value,
+                    "component": owner_name,
+                    "attribute": attr_name,
+                    "value": compact,
                     "reason": "Nombre absent de la source, des réponses utilisateur et des hypothèses approuvées.",
                 })
+            continue
+
+        if len(raw_val) >= 2 and raw_val[0] == '"' and raw_val[-1] == '"':
+            inner = raw_val[1:-1].strip()
+            text_tokens = " ".join(re.findall(r"[a-z0-9]+", _normalize(inner)))
+            if text_tokens and text_tokens not in normalized_provenance:
+                key = (owner_name, attr_name, raw_val)
+                if key not in seen:
+                    seen.add(key)
+                    claims.append({
+                        "component": owner_name,
+                        "attribute": attr_name,
+                        "value": raw_val,
+                        "reason": "Valeur textuelle absente de la source, des réponses utilisateur et des hypothèses approuvées.",
+                    })
 
     return claims

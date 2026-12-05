@@ -17,11 +17,11 @@ AGENT_NAME = "Agent 6 (revue)"
 PROMPT = """Tu es l'Agent 6 de SysmEasy : relecteur indépendant d'un modèle SysML v2.
 Tu reçois le cahier des charges, les réponses de l'utilisateur, Input1, le modèle et le rapport déterministe de l'Agent 4.
 Vérifie ce que les règles automatiques ne voient pas :
-1. Chaque exigence est-elle réellement réalisée par le bloc qui la `satisfy` (pas seulement un lien) ?
-2. La hiérarchie système -> sous-systèmes correspond-elle aux fonctions du cahier des charges (rien d'oublié, rien d'inventé) ?
-3. Les flux sont-ils physiquement cohérents (source d'énergie vers consommateurs, commande et capteurs vers le contrôleur sur des ports distincts, actionneur vers l'élément entraîné) ?
-4. Les états et transitions correspondent-ils au fonctionnement décrit (déclencheurs, fin de course, retour au repos) ?
-5. Chaque valeur numérique vient-elle de la source ou d'une hypothèse approuvée ?
+1. Chaque exigence est-elle réellement réalisée par l'élément qui la `satisfy` (pas seulement un lien) ?
+2. Ancrage strict dans la source (zéro invention) : chaque `part def`, `part`, port, liaison, `state def`, état, transition, `action def` et action est-il explicitement justifié par le cahier des charges, les réponses utilisateur ou une hypothèse approuvée ? Signale comme bloquant tout sous-système, état générique ou séquence d'actions inventé hors source (notamment les blocs matériels inventés pour un pur workflow/calcul, ou les `state def`/`action def` ajoutés sans justification).
+3. Hiérarchie, spécialisations, multiplicités et liaisons (flux orientés ou connexions symétriques) correspondent-ils à la structure et à la physique décrites dans la source ?
+4. Si des états/transitions ou actions/décisions/boucles sont décrits dans la source, leurs déclencheurs, gardes, actions d'entrée/sortie et retours sont-ils fidèles ?
+5. Chaque valeur littérale (numérique ou chaîne de caractères entre guillemets) provient-elle explicitement de la source, des réponses utilisateur ou d'une hypothèse approuvée ?
 Appelle `submit_review` une seule fois. Chaque problème cite l'élément exact du modèle (et le REQ-XX concerné s'il y en a un) et une correction précise. Verdict `conforme` uniquement s'il n'y a aucun problème bloquant. N'invente pas de problème."""
 
 TOOLS: list[dict[str, Any]] = [
