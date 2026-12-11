@@ -34,7 +34,6 @@ os.makedirs(GENERATED_DIR, exist_ok=True)
 from report_generator import generate_dynamic_pdf_report, generate_executive_pdf_report
 from sysmeasy.contracts.agent_session import AgentSession
 from sysmeasy.contracts.llm_provider import _load_dotenv, set_gemini_api_key
-from sysmeasy.elicitation.nl_parser import is_structured_cdc
 from sysmeasy.livrable2_pipeline import run_livrable2_pipeline
 from sysmeasy.methodology import render_selected_diagrams, select_diagrams
 from sysmeasy.verification.semantic_checks import check_model_semantics

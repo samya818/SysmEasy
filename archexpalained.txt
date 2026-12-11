@@ -1,0 +1,676 @@
+# Guide détaillé du projet SysmEasy
+
+Ce guide décrit l'arborescence présente dans le dépôt et le rôle des fonctions identifiées dans les fichiers source. Il explique le comportement de l'implémentation actuelle, pas seulement l'architecture annoncée dans les commentaires.
+
+> **À distinguer :** les fichiers `__pycache__`, `.pytest_cache` et `node_modules` sont produits par Python, pytest ou npm. Ce ne sont pas des modules écrits par l'équipe SysmEasy. Les images et PDF de `static/generated` sont des résultats ou des exemples générés.
+
+---
+
+## 1. Comment circule une demande
+
+1. L'utilisateur rédige un besoin dans l'interface web, éventuellement avec une pièce jointe.
+2. `static/index.html` envoie le texte et le fichier à `POST /api/run-pipeline`.
+3. `server.py` extrait le texte d'un PDF si nécessaire et appelle `run_livrable2_pipeline`.
+4. `nl_parser.py` transforme le cahier des charges (CDC) en données structurées : projet, exigences, composants, ports, budget et ambiguïtés.
+5. `livrable2_pipeline.py` produit le texte SysML v2, vérifie sa syntaxe, calcule certains budgets et construit la traçabilité.
+6. `diagram_selector.py` choisit des vues, puis `diagram_renderer.py` produit le PlantUML et demande un rendu PNG.
+7. `server.py` assemble une réponse JSON pour l'interface. Le rapport PDF peut être généré ensuite avec `report_generator.py`.
+
+Il existe aussi un **pipeline historique distinct** dans `orchestrator/orchestrator.py`. Celui-ci vérifie une enveloppe déjà scellée, appelle le générateur Jinja2, les deux oracles et la chaîne d'audit. L'endpoint principal `/api/run-pipeline` utilise aujourd'hui le pipeline Livrable 2, pas `run_verification_pipeline`.
+
+---
+
+## 2. Dossier racine
+
+### `README.md`
+
+La documentation d'accueil : objectif, architecture de haut niveau, installation, lancement, utilisation de la clé Gemini et liste de tests. Il donne aussi des hash de référence du cas Rover. C'est utile pour démarrer, mais certains termes décrivent l'architecture visée plutôt qu'une dépendance effective : par exemple, le validateur `antlr_compiler.py` applique des contrôles Python par expressions régulières; il ne construit pas ici un arbre à l'aide d'une grammaire ANTLR.
+
+### `pyproject.toml`
+
+Métadonnées et configuration de développement Python :
+
+- `build-system` indique que setuptools construit le paquet.
+- `[project]` nomme le projet `sysmeasy`, fixe la version et les dépendances principales.
+- `requires-python` impose Python 3.11 ou plus récent.
+- `[project.optional-dependencies].dev` ajoute pytest, pytest-cov et Ruff pour le développement.
+- `[tool.setuptools.packages.find]` indique quels paquets Python inclure.
+- `[tool.pytest.ini_options]` configure les chemins de test et la découverte des fonctions `test_*`.
+- `[tool.ruff]` configure la longueur de ligne, la version Python cible et les règles de lint.
+
+### `requirements.txt`
+
+Liste d'installation pip utilisée notamment par Docker et Render. Elle recoupe en grande partie les dépendances obligatoires de `pyproject.toml`; elle n'inclut pas les outils de développement optionnels tels que pytest et Ruff.
+
+### `server.py`
+
+Crée l'application FastAPI, ses modèles de requête et ses routes. Il choisit aussi le dossier de génération : `static/generated` en local ou `/tmp/sysmeasy_generated` sur Vercel. `DYNAMIC_REPORTS` est un dictionnaire en mémoire reliant les clés de modèles dynamiques à leurs données de rapport; sur une instance serverless, cet état n'est pas garanti entre requêtes.
+
+#### Modèles Pydantic
+
+- `PLMConfigRequest` : URL, jeton et nom du système PLM transmis par l'interface.
+- `PLMToggleRequest` : action et instance pour une bascule PLM. Le modèle est déclaré, mais les routes visibles ne l'utilisent pas.
+- `PipelineRequest` : texte utilisateur, nom/contenu éventuels du fichier et niveau de vue.
+- `GeminiKeyRequest` : clé API fournie pour validation.
+- `Input1VerifyRequest` : enveloppe à traiter et paramètres de budget déclarés pour la route de vérification.
+
+#### Fonctions et routes
+
+- `get_gemini_key_status()` — `GET /api/config/gemini-key/status` : charge éventuellement `.env`, détecte la clé par défaut et n'en retourne qu'une version masquée.
+- `update_gemini_key(req)` — `POST /api/config/gemini-key` : appelle `set_gemini_api_key`, renvoie le modèle Gemini actif et convertit les erreurs en réponses HTTP 400 ou 500.
+- `root()` — `GET /` : retourne `static/index.html`.
+- `get_plm_status()` — `GET /api/plm/status` : retourne le dictionnaire `plm_state`, qui décrit l'état sandbox affiché par le produit.
+- `test_plm_connection(req)` — `POST /api/plm/test-connection` : répond que le mode sandbox est actif si l'URL ou le jeton manque; avec des identifiants, retourne actuellement un échec réseau explicatif plutôt que d'établir une véritable session PLM.
+- `export_plm_payload(model_key)` — `GET /api/plm/export-payload/{model_key}` : crée un petit JSON d'interopérabilité d'exemple dans le dossier généré puis le sert en téléchargement. Les deux éléments de payload sont choisis selon que la clé vaut `battery` ou non.
+- `get_image(image_name)` — `GET /images/{image_name}` : cherche le fichier dans `static`, le dossier généré et la racine; renvoie 404 si aucun fichier ne correspond.
+- `export_pdf_report(model_key, doc_name)` — `GET /api/export-report/{model_key}` : génère le PDF dynamique depuis `DYNAMIC_REPORTS` si le modèle est connu, sinon crée le rapport minimal de démonstration.
+- `_render_dynamic_ibd(project_name, components, physics, output_path)` : dessine avec Matplotlib une vue de composants et des flèches entre une source et des consommateurs. C'est un utilitaire de rendu de secours; le parcours dynamique actuel rend normalement les vues via PlantUML.
+- `build_canonical_model_from_input(...)` : décode éventuellement le PDF en base64, extrait son texte, combine ce texte au prompt, exécute le pipeline Livrable 2, choisit et rend les diagrammes, puis prépare le dictionnaire consommé par l'interface. Il convertit les erreurs d'entrée en 400/422 et les indisponibilités LLM en 503. Le paramètre `view_level` est reçu, mais le rendu choisi est fondé principalement sur `select_diagrams`.
+- `run_pipeline_endpoint(req, request)` — `POST /api/run-pipeline` : lit éventuellement `X-Gemini-Api-Key`, appelle la fonction précédente, formate les matrices et la traçabilité, puis répond en JSON. Le tableau `direction_logic` et les exemples M_domaine/M_item servent de valeurs de présentation de secours quand les matrices correspondantes sont absentes.
+- `Input1VerifyRequest` : modèle de validation pour l'endpoint de vérification.
+- `verify_input1_endpoint(req)` — `POST /api/v2/verify-input1` : sérialise `sealed_input1` en texte JSON et l'envoie au pipeline de parsing Livrable 2. Malgré son nom et ses champs de paramètres, cette route ne passe pas par `verify_sealed_input1` ni par l'oracle complet d'`orchestrator.py`.
+- Le bloc `if __name__ == "__main__"` affiche le message de lancement et démarre Uvicorn sur le port 8000 en mode reload.
+
+### `report_generator.py`
+
+Crée les documents PDF avec ReportLab. Le rapport dynamique reçoit les données canoniques constituées par le serveur.
+
+- `_styles()` : construit les styles du titre, du corps, des notes, avertissements et extraits de code.
+- `_wrap_sysml_code(code, width)` : coupe les lignes trop longues et ajoute une indentation visuelle aux continuations. Cela concerne la présentation, pas le contenu du modèle.
+- `_resolve_img_path(diag)` : préfère un chemin local existant, puis tente de retrouver l'image à partir du nom dans `static/generated`.
+- `generate_dynamic_pdf_report(canonical, output_path, doc_name)` : assemble en-tête, titre, statut, ConOps, vues et commentaires, extrait SysML associé, arbitrages/alertes, pied de page et tableau de couverture des diagrammes. Les vues de budget `par` sont retirées de la partie principale destinée aux employés, mais restent comptées dans le tableau de couverture.
+- `generate_executive_pdf_report(model_key, output_path, doc_name)` : crée le PDF de secours invitant l'utilisateur à soumettre une spécification.
+
+### `launch_interface.bat`
+
+Lanceur Windows local. `cd /d "%~dp0"` passe dans le répertoire où se trouve le script; `start` ouvre le navigateur; `python server.py` démarre l'application; `pause` garde la console ouverte pour voir les erreurs.
+
+### `Dockerfile`
+
+Décrit une image de déploiement :
+
+1. Part de Python 3.11 slim.
+2. Installe curl, certificats et Node.js 20.
+3. Copie les manifestes et installe les paquets Python.
+4. Copie le projet et installe les dépendances npm d'ELK.
+5. Expose les ports 7860 et 8000, définit `PORT=7860` et lance Uvicorn sur 7860.
+
+### `render.yaml`
+
+Déclare le service web Render, les commandes d'installation et de lancement et les versions Python/Node. `GEMINI_API_KEY` est marqué `sync: false`, c'est-à-dire qu'il doit être renseigné comme secret dans Render, et n'est pas fourni par le dépôt.
+
+### `vercel.json`
+
+Déclare deux types de build : le point d'entrée Python `api/index.py` et les fichiers statiques. Les routes `/static/...` sont servies en statique; les autres passent vers l'application ASGI. `VERCEL=1` permet au serveur d'utiliser un répertoire temporaire inscriptible.
+
+### `.env`
+
+Fichier d'environnement local, potentiellement porteur de secrets. Ce guide n'en reproduit pas le contenu. Il est ignoré par Git; ne jamais publier ni copier une clé réelle dans une documentation.
+
+### `.gitignore`
+
+Empêche Git de suivre les environnements virtuels, bytecode, builds, caches de tests, `.env`, résultats générés et `node_modules`. Certains PNG d'exemple sont présents dans le dépôt tandis que des noms de génération dynamique sont ignorés.
+
+### `archexpalained.txt`
+
+Ce fichier : le présent guide détaillé de l'arborescence et des fonctions.
+
+---
+
+## 3. Paquet `sysmeasy`
+
+### `sysmeasy/__init__.py`
+
+Expose la version Python `2.5.0` et décrit le découpage conceptuel des agents. Aucun traitement métier n'y est effectué.
+
+### `sysmeasy/livrable2_pipeline.py`
+
+Pipeline dynamique compact utilisé par la route web principale. Il reçoit le CDC brut, fait générer/extraire les données, produit le SysML et assemble le résultat.
+
+#### Classe `Livrable2Result`
+
+Dataclass gelée regroupant toutes les sorties : nom du projet, ConOps, exigences, composants, eBOM, source SysML, résultat syntaxique, masse, puissance, autonomie, avertissements, ambiguïtés, rappel `satisfy`, verdict, traçabilité et connexions. `repair_attempts` compte les passages de correction et `semantic_completed` indique si des relations `satisfy` ont été ajoutées.
+
+#### Fonctions
+
+- `_extract_conops(spec_text, project_name)` : parcourt le texte ligne par ligne, privilégie une ligne `Objectif`, puis une première ligne descriptive suffisamment longue; si aucune n'existe, fournit une phrase générique.
+- `_domain_to_port_def(domain)` : retire les caractères autres que lettres/chiffres et fabrique un identifiant de `port def`, par exemple `electrical` devient `ElectricalPort`.
+- `_extract_states_for_sysml(conops, spec_text)` : cherche des mots-clés associés aux états prédéfinis (Veille, PréVol, EnVol, Livraison, etc.). Il ne fait pas une compréhension libre de la séquence; il renvoie les états détectés si au moins deux sont présents.
+- `_render_livrable2_sysml(...)` : génère le texte du package. Il ajoute les définitions de ports et exigences, les composants et leurs attributs, un `PowerBudget` si tension/capacité sont renseignées, puis une machine à états lorsqu'il y a assez de mots-clés. Il instancie les composants dans une partie racine, ajoute les connexions explicites puis des connexions électriques/données inférées, crée l'instance système et lie chaque exigence par `satisfy`.
+- `_compute_satisfy_recall(sysml_code, requirements)` : calcule la proportion d'identifiants d'exigences pour lesquels le texte contient `satisfy 'ID'`; renvoie 100 % si la liste d'exigences est vide.
+- `run_livrable2_pipeline(prompt, strict_llm, override_gemini_key)` : coordonne la chaîne. Isole la section CDC, appelle `parse_cdc_to_input1`, génère le SysML, vérifie la syntaxe et tente jusqu'à deux réparations LLM si un fournisseur est disponible, calcule les bilans et avertissements, complète les `satisfy` manquants, reconstruit éventuellement les résultats après complétion, puis retourne `Livrable2Result`.
+
+Le calcul de masse distingue une limite de masse totale (système) d'une limite de charge utile quand les formulations le permettent. Pour l'autonomie, la fonction utilise `V × Ah × DoD`; elle divise cette énergie utile par la puissance mesurée, ou par une estimation `k × masse^1.5` si cette hypothèse est présente. Des hypothèses de calcul sont ajoutées aux ambiguïtés.
+
+---
+
+## 4. `sysmeasy/contracts/`
+
+### `sysmeasy/contracts/__init__.py`
+
+Fichier vide servant à déclarer le dossier comme paquet Python.
+
+### `sysmeasy/contracts/jcs_seal.py`
+
+Scellement des objets de contrat INPUT 1 suivant RFC 8785, nommé JCS (JSON Canonicalization Scheme).
+
+- `ContractSealError(code, message)` : exception portant un code comme `E-07`.
+- `canonical_sha256(content)` : exclut la clé `canonical_sha256`, canonicalise l'objet avec `jcs.canonicalize`, calcule SHA-256 et renvoie la chaîne hexadécimale.
+- `verify_sealed_input1(envelope)` : exige les champs `content` et `canonical_sha256`, recalcule l'empreinte du contenu et lève `E-07` si l'empreinte ne correspond pas.
+
+### `sysmeasy/contracts/llm_provider.py`
+
+Interface commune et fournisseur HTTP pour Gemini, OpenAI ou Groq.
+
+#### Classes et structures
+
+- `LLMResponse` : réponse normalisée, composée du texte, du nom de modèle et d'une valeur de tokens consommés.
+- `LLMProvider` : protocole Python. Tout fournisseur compatible doit fournir `complete(system_prompt, user_prompt, temperature=...)`.
+- `EnvChatProvider` : utilise une API de style OpenAI Chat Completions.
+- `EnvChatProvider.__init__()` : mémorise clé, URL, modèle principal et liste de secours.
+- `EnvChatProvider.complete()` : tente le dernier modèle Gemini ayant fonctionné, puis le modèle configuré et les modèles secondaires. Retourne le premier succès; certains codes HTTP et erreurs réseau déclenchent un essai du modèle suivant.
+
+#### Fonctions
+
+- `_load_dotenv()` : charge les paires clé/valeur d'un `.env` situé à la racine du dépôt sans écraser les variables déjà définies; ne charge rien pendant pytest.
+- `_resolve_gemini_models(api_key)` : interroge le endpoint Google des modèles, écarte les modèles non textuels listés dans le code, classe les candidats et en conserve jusqu'à trois. Si la requête échoue, utilise `GEMINI_MODEL` ou un modèle par défaut.
+- `_score(name)` : fonction locale à `_resolve_gemini_models`; favorise les modèles stables, les versions Flash non-Lite et les numéros de version élevés.
+- `detect_env_llm_provider(override_gemini_key)` : choisit, dans l'ordre, la clé Gemini de la requête, puis OpenAI, Groq et Gemini d'environnement. Renvoie `None` si aucune clé n'est configurée.
+- `set_gemini_api_key(api_key)` : vérifie la clé auprès de Google, la place dans `os.environ`, réinitialise les caches de modèles, l'enregistre en `.env` hors Vercel et renvoie la liste disponible. Sur un système de fichiers non inscriptible, la clé validée reste dans la mémoire du processus.
+
+---
+
+## 5. `sysmeasy/extraction/`
+
+### `sysmeasy/extraction/__init__.py`
+
+Fichier vide d'initialisation du paquet.
+
+### `sysmeasy/extraction/pdf_extractor.py`
+
+Extraction de texte déterministe avec PyMuPDF.
+
+- `ExtractionError(code, message)` : exception d'extraction identifiée par un code, par exemple fichier absent `E-01`, rotation non nulle `E-02`, PDF chiffré `E-10`.
+- `RawSpan` : donnée immuable représentant un bloc de texte avec page indexée à partir de zéro, coordonnées `(x0, y0, x1, y1)` et texte.
+- `normalize_span_text(text)` : supprime les césures conditionnelles, applique Unicode NFKC, rejoint les mots coupés à la fin d'une ligne, compresse les espaces.
+- `extract_pdf_spans(pdf_source)` : accepte un chemin ou des octets, ouvre le PDF, refuse les documents chiffrés et les pages tournées, lit les blocs textuels, ignore les blocs non textuels, normalise le contenu et ferme toujours le document avec `finally`.
+
+### `sysmeasy/extraction/spatial_chunker.py`
+
+Prépare de petits extraits reliés à leur emplacement dans le PDF.
+
+- `SpatialChunk` : identifiant `SP-xx`, page d'origine, boîte englobante, citation extraite et nombre de mots.
+- `_split_sentences(text)` : sépare le texte après `.`, `!` ou `?` suivis d'un espace.
+- `chunk_spans(spans, max_words)` : vérifie que la limite est positive et que les textes sont en NFKC. Un bloc court donne un seul chunk; un bloc plus long est regroupé phrase par phrase sans dépasser la limite. Une phrase seule trop longue est découpée par mots. Chaque chunk garde la page et la bbox de son span source.
+
+---
+
+## 6. `sysmeasy/elicitation/`
+
+### `sysmeasy/elicitation/__init__.py`
+
+Fichier vide d'initialisation.
+
+### `sysmeasy/elicitation/nl_parser.py`
+
+Convertit un CDC en contrat INPUT 1. Le début du fichier définit les expressions régulières de reconnaissance des lignes `REQ-*`, des composants et des unités telles que kg, W, V, Ah, Wh, minutes, m/s, dB, lm ou secondes.
+
+- `CDCUnreadableError` : erreur de validation de la lisibilité et du contenu de la source.
+- `validate_cdc_payload(raw_text, file_name)` : refuse texte vide, flux PDF binaire brut, caractères NUL, certains messages d'échec d'extraction et contenu alphabétique inférieur à 20 caractères.
+- `_isolate_specification_section(prompt)` : normalise les retours à la ligne, extrait prioritairement les balises `<requirements_spec>`, sinon tente de commencer à l'en-tête CDC et d'arrêter avant la section des tâches; restaure aussi certains sauts de ligne de listes Markdown.
+- `_to_float(val)` : remplace la virgule décimale par un point puis convertit en `float`.
+- `_slugify_part_name(label)` : supprime les accents et ponctuations, met chaque mot en forme CamelCase et fournit un nom de repli.
+- `_is_non_component_clause(clean_label, specs)` : reconnaît les rubriques éditoriales et certaines limites globales qui ne doivent pas devenir des composants.
+- `_infer_ports_and_category(label, specs)` : recherche des mots-clés de batterie, contrôleur, capteur ou actionneur afin de choisir une catégorie et des ports approximatifs.
+- `_infer_connections(components)` : pour les domaines électrique et données, relie la première source `out` à chacun des consommateurs `in`.
+- `_try_llm_extraction(prompt, provider, strict_llm)` : demande au LLM une extraction JSON, extrait le premier objet JSON apparent, vérifie la présence de listes `components` et `requirements`. En mode non strict, les erreurs font revenir à l'extraction heuristique; en mode strict, elles deviennent `RuntimeError`.
+- `_detect_incose_vague_terms(text, requirements)` : recherche des mots tels que « adapté », « raisonnable », « optimal » ou « robuste » et produit des alertes demandant une cible mesurable.
+- `_extract_rag_pointers(prompt)` : repère certaines annexes, procédures d'essai et références normatives pour conserver des pointeurs vers les sections sources.
+- `_extract_hybrid_text(prompt, resolved_name)` : recueille quelques lignes de prose et quelques lignes contenant des mots-clés de contexte; retourne un ConOps et un contexte opérationnel plafonnés à 500 caractères chacun.
+- `_safe_float(val, default)` : convertit une valeur numérique en tolérant la virgule; renvoie `default` si la conversion échoue.
+- `parse_cdc_to_input1(...)` : point d'entrée du parseur. Il valide puis isole le CDC, déduit le nom, tente l'extraction LLM, normalise composants/exigences/connexions et fabrique les paramètres physiques. Si le LLM n'est pas utilisé ou renvoie rien, il extrait les exigences et nombres par expressions régulières, infère composants, ports, ambiguïtés et pointeurs. Il assemble `content`, calcule `canonical_sha256` et renvoie l'enveloppe contenant aussi l'algorithme et la portée du hash.
+
+---
+
+## 7. `sysmeasy/generation/`
+
+### `sysmeasy/generation/__init__.py`
+
+Fichier vide d'initialisation.
+
+### `sysmeasy/generation/modeling_agent.py`
+
+Générateur historique utilisant le template Jinja2.
+
+- `ModelingError(code, message)` : signale une erreur de template ou une génération non réparable.
+- `render_sysml_from_input1(input1_payload, template_name, template_dir)` : accepte une enveloppe ou directement son contenu, vérifie la présence du template, configure Jinja2 en `StrictUndefined` pour détecter les variables manquantes, rend le modèle et termine par un saut de ligne. Erreurs de rendu ou template absent portent `E-11`.
+- `generate_with_repair(input1_payload, validator_fn, repair_fn, max_attempts, template_name)` : rend une fois, appelle le validateur à chaque tentative et renvoie code + nombre de tentatives dès que c'est valide. Si aucun réparateur n'est fourni, ou si le nombre maximum est atteint, lève `E-03`.
+
+### `sysmeasy/generation/llm_repair.py`
+
+- `clean_sysml_fences(content)` : retire les délimiteurs Markdown de code éventuellement ajoutés par le modèle.
+- `repair_sysml_syntax(code, diagnostics, provider, rules_memo)` : construit un prompt demandant une correction syntaxique sans changement de noms ou de sens, transmet au fournisseur LLM, nettoie sa réponse et rejette les sorties manifestement trop courtes ou sans `package` en conservant le code original.
+- `make_llm_repair_fn(provider, rules_memo)` : crée une fermeture de deux paramètres `(code, diagnostics)` que `generate_with_repair` sait appeler.
+- `complete_sysml_satisfaction(sysml_code, missing_req_ids, root_name)` : ajoute une ligne `satisfy` par exigence manquante dans le bloc racine trouvé par expression régulière. Si le bloc n'est pas retrouvé, tente d'insérer les lignes avant la dernière accolade fermante.
+
+---
+
+## 8. `sysmeasy/validation/`
+
+### `sysmeasy/validation/__init__.py`
+
+Fichier vide d'initialisation.
+
+### `sysmeasy/validation/antlr_compiler.py`
+
+Validateur local qui vérifie des formes syntaxiques élémentaires en parcourant le texte. Le runtime `antlr4` est importé comme contrôle de disponibilité, mais le code de validation présenté repose sur des expressions régulières et des compteurs d'accolades.
+
+- `SyntaxDiagnostic` : numéro de ligne et message explicatif.
+- `_strip_comments(line, in_block_comment)` : supprime les commentaires `/* ... */` et `// ...`, tout en mémorisant si un commentaire multiligne reste ouvert. Une ligne `doc /* ... */` complète est traitée à part.
+- `check_sysml_syntax(source)` : rejette source vide, suit l'équilibre des accolades, vérifie les déclarations de blocs, points-virgules et préfixes d'instructions permis; signale commentaire non fermé, accolade manquante et absence d'un `package` racine. Retourne `(bool, liste_de_diagnostics)`.
+
+---
+
+## 9. `sysmeasy/verification/`
+
+### `sysmeasy/verification/__init__.py`
+
+Fichier vide d'initialisation.
+
+### `sysmeasy/verification/physics_calculator.py`
+
+Calculateur déterministe de budgets. Les comparaisons sont classiques en Python; pas de solveur Z3 dans ce fichier.
+
+- `PhysicsReport` : résultat contenant masses, puissance, énergie utile, autonomie, marges, faisabilité, statut et avertissements.
+- `compute_total_mass(components)` : somme `mass_kg`, valeur manquante considérée comme 0, arrondie à quatre décimales.
+- `compute_total_power(components)` : même principe pour `power_w`.
+- `compute_autonomy_minutes(capacity_nominal_wh, power_load_w, dod)` : vérifie énergie positive, charge positive et DoD dans `(0, 1]`, puis calcule `capacity × DoD / puissance × 60`.
+- `check_budget_feasibility(...)` : renvoie vrai si la masse ne dépasse pas le maximum et si l'autonomie atteint le minimum.
+- `evaluate_system_budgets(...)` : calcule énergie et totaux, produit des avertissements si autonomie ou masse excèdent les limites et renvoie `PhysicsReport`. En absence de puissance, il avertit que l'autonomie ne peut pas être calculée et vérifie essentiellement la masse.
+
+### `sysmeasy/verification/formal_oracle.py`
+
+Vérificateur déterministe de structure du modèle.
+
+- `FormalVerdict` : verdict binaire, résultats M0-M6 et liste des violations.
+- `_parse_symbol_table(sysml_source)` : extrait avec des expressions régulières les définitions `part`, `requirement`, attributs réels/chaînes et ports; détecte les doublons et la présence du package. Le type de retour annoté dans le fichier ne reflète pas exactement tous les éléments renvoyés; il renvoie aussi les doublons et l'indicateur package.
+- `evaluate_formal_oracle(input1_payload, sysml_source, ...)` : compare les composants, exigences, ports, masse, puissance et catégories INPUT 1 au code, contrôle la puissance positive pour capteurs/contrôleurs/actionneurs, appelle le calculateur physique et produit les matrices M0-M6. Le résultat passe seulement si toutes les matrices sont vraies.
+
+### `sysmeasy/verification/mutation_engine.py`
+
+Fabrique des modèles volontairement altérés pour mesurer ce qu'un test d'oracle détecte.
+
+- `Mutant` : identifiant, description, indicateur calibration/hold-out et fonction de transformation; `apply(source)` exécute cette transformation.
+- `CALIBRATION_MUTANTS` : quinze transformations d'exemples, comme supprimer une définition, modifier puissance/masse, casser une direction de port ou dupliquer une exigence.
+- `HOLD_OUT_MUTANTS` : quinze transformations réservées à la vérification, dont changement de domaine, suppression de package et altération de budget.
+- `ALL_MUTANTS` : concaténation des deux listes.
+- `_replace_once(source, old, new)` : remplace la première occurrence.
+- `_remove_block(source, keyword)` : saute les lignes depuis l'entête jusqu'à l'équilibre des accolades du bloc.
+- `_zero_all_power(source)` : remplace toutes les valeurs numériques de `power_w` par zéro.
+- `_zero_category_power(source, category)` : repère une catégorie puis remplace ses puissances par zéro.
+- `_swap_mass_power(source, name, mass, power)` : remplace les valeurs correspondant à une paire masse/puissance pour fabriquer une incohérence.
+- `_remove_ports_from(source, component)` : enlève les ports d'un bloc composant identifié.
+- `_strip_ports(match)` : fonction locale à `_remove_ports_from`; enlève les déclarations de ports dans le corps du bloc correspondant.
+- `_remove_port_from_component(source, component, port_name)` : enlève un port précis.
+- `_strip(match)` : fonction locale à `_remove_port_from_component`; retire uniquement le port demandé dans le corps correspondant.
+- `_drop_all_requirements(source)` : supprime les définitions d'exigence avec une expression régulière.
+
+---
+
+## 10. `sysmeasy/review/`
+
+### `sysmeasy/review/__init__.py`
+
+Fichier vide d'initialisation.
+
+### `sysmeasy/review/cognitive_oracle.py`
+
+Revue sémantique demandée à un LLM, séparée des vérifications déterministes.
+
+- `CognitiveVerdict` : verdict parmi `CONFORME`, `NON_CONFORME`, `AMBIGU`, justification et code d'erreur éventuel.
+- `evaluate_cognitive_oracle(provider, input1_payload, sysml_digest)` : extrait les exigences, sérialise exigences et modèle en JSON et appelle le fournisseur. Si la réponse ne contient pas le JSON attendu ou un verdict permis, retourne `AMBIGU` avec code `E-09` au lieu de planter.
+
+---
+
+## 11. `sysmeasy/orchestrator/`
+
+### `sysmeasy/orchestrator/__init__.py`
+
+Fichier vide d'initialisation.
+
+### `sysmeasy/orchestrator/audit_logger.py`
+
+Chaîne de hachage linéaire des étapes du pipeline.
+
+- `AuditChainError(message)` : exception d'intégrité avec code `E-12`.
+- `AuditLogger` : possède les étapes et le hash précédent; le hash initial vaut 64 zéros.
+- `AuditLogger.record(agent, payload_summary)` : incrémente le numéro, concatène hash précédent, numéro, agent et résumé avec `||`, calcule SHA-256 et ajoute l'entrée.
+- `AuditLogger.to_trace(contract_id)` : renvoie l'identifiant du contrat, les étapes et le hash final.
+- `AuditLogger.verify_trace(trace)` : recalcule tous les hash dans l'ordre, vérifie chaque lien `prev_hash` puis l'empreinte finale; lève `E-12` si un élément a changé.
+
+### `sysmeasy/orchestrator/orchestrator.py`
+
+Pipeline de vérification historique de bout en bout, pour un INPUT 1 déjà scellé.
+
+- `OrchestratorMemory` : contient des règles durables et des alertes temporaires du cas.
+- `OrchestratorMemory.record_case_alert(label, message)` : ajoute une alerte préfixée par son label.
+- `OrchestratorMemory.clear_case_alerts()` : efface les alertes temporaires sans toucher aux règles durables.
+- `PipelineOutcome` : paquet de sortie avec état final, SysML, verdicts des deux oracles, audit et résumé mémoire.
+- `resolve_truth_table(formal, cognitive, human_timed_out)` : priorité à l'échec formel; sinon accepte ou rejette selon le verdict cognitif; une ambiguïté mène à escalade humaine ou blocage si l'humain a expiré.
+- `run_verification_pipeline(sealed_input1, provider, ...)` : vérifie d'abord le hash INPUT 1, génère le modèle depuis le template avec boucle de réparation, exécute l'oracle formel et l'oracle cognitif, calcule le statut, journalise chaque phase dans la chaîne d'audit, crée le résultat puis vide les alertes temporaires.
+
+---
+
+## 12. `sysmeasy/methodology/`
+
+### `sysmeasy/methodology/__init__.py`
+
+Réexporte `DiagramPlan`, `DiagramSpec`, `select_diagrams` et `render_selected_diagrams` pour permettre des imports plus courts.
+
+### `sysmeasy/methodology/diagram_selector.py`
+
+Décide quelles vues produire à partir du résultat du pipeline.
+
+- `DiagramSpec` : définition d'une vue (type, titre, commentaire, états, transitions, direction et rapport largeur/hauteur).
+- `DiagramPlan` : méthode MBSE et liste ordonnée de vues.
+- `_build_spec_summary(result, raw_prompt)` : prépare un résumé du projet, exigences, composants, budgets et extrait du CDC à transmettre au LLM.
+- `_parse_llm_plan(raw_json)` : extrait un objet JSON de la réponse, filtre les types autorisés, élimine les doublons, borne les libellés, états et transitions, puis accepte le plan s'il contient au moins deux vues.
+- `_heuristic_motte_plan(result, raw_prompt)` : fallback déterministe qui détecte modes, actions, budgets et nombre de composants pour choisir contexte, IBD, STM/ACT et PAR.
+- `select_diagrams(result, raw_prompt, provider, strict_llm, override_gemini_key)` : choisit le fournisseur, demande un plan LLM et le valide. En mode non strict, ou en cas de réponse inutilisable, utilise l'heuristique; en mode strict, les erreurs sont explicites.
+
+### `sysmeasy/methodology/diagram_renderer.py`
+
+Transforme le SysML en PlantUML puis en PNG. Le code module spécifie que le SysML est la source de vérité des éléments dessinés.
+
+- `ParsedSysML` : conteneur mutable pour nom de projet, documentation, ports, exigences, parties, budgets, états, transitions, connexions, satisfy et instances.
+- `parse_sysml_code(sysml_code)` : extrait ces objets à l'aide d'expressions régulières; récupère les valeurs reconnues et les connexions d'une partie d'assemblage.
+- `extract_sysml_slice(sysml_code, diagram_type)` : isole une portion du texte SysML pour STM, PAR, contexte/UC ou IBD; si aucune règle dédiée ne s'applique, retourne le modèle entier.
+- `_safe(text, wrap_width)` : retire caractères risquant de perturber PlantUML, compacte les espaces et, si demandé, renvoie des lignes visuellement repliées.
+- `_alias(name, fallback)` : transforme un nom en identifiant PlantUML valide, en ajoutant un préfixe s'il commence par un chiffre.
+- `_encode_plantuml(source)` : compresse puis encode le code selon l'alphabet PlantUML pour le transmettre dans une URL.
+- `build_plantuml_source(result, diagram_type, raw_prompt, spec)` : produit le source PlantUML selon la vue : contexte et exigences, états/transitions, séquence d'actions, bilan paramétrique ou architecture interne avec ports et connecteurs.
+- `render_plantuml_to_png(puml_source, output_path, timeout_s)` : tente le service Kroki, puis le serveur PlantUML. Si les deux échouent, écrit un PNG transparent minimal et renvoie `False`; sinon écrit le rendu et renvoie `True`.
+- `render_selected_diagrams(result, plan, output_dir, raw_prompt)` : crée le dossier si nécessaire, construit/rend une image par spécification de vue et retourne les métadonnées (titre, commentaire, chemin, URL, source PlantUML et fragment SysML).
+
+### `elk_layout/`
+
+Contient actuellement des bibliothèques node_modules d'ELKJS, mais aucun fichier applicatif d'intégration Python identifié dans l'arborescence source. Les principaux fichiers de bibliothèque présents sont `elk-api.js`, `elk-worker.js`, `elk-worker.min.js`, `elk.bundled.js`, leurs déclarations TypeScript `.d.ts`, `main.js`, `main.d.ts`, `package.json`, `README.md` et `LICENSE.md`. Les `.js` et `.d.ts` sont la bibliothèque tierce, non des fonctions maison à documenter une par une.
+
+---
+
+## 13. `templates/`
+
+### `templates/rover_system.sysml.j2`
+
+Gabarit Jinja2 qui reçoit un dictionnaire `content`.
+
+- Le premier bloc produit le package du projet et une documentation de contrat, ConOps et contexte.
+- La boucle `content.requirements` crée un `requirement def`, sa documentation, une valeur numérique, unité et comparateur.
+- La boucle `content.components` crée chaque `part def`, ajoute catégorie, masse, puissance et les ports fournis.
+- Le dernier bloc crée `SystemAssembly` et déclare une instance de chaque composant.
+
+Le fichier est un template de référence du générateur Jinja2 historique. Le pipeline Livrable 2 a aussi son propre générateur direct dans `_render_livrable2_sysml`.
+
+---
+
+## 14. `api/` et `scripts/`
+
+### `api/index.py`
+
+Point d'entrée Vercel. Calcule le chemin racine du projet, l'ajoute à `sys.path` si nécessaire et importe l'objet FastAPI `app` de `server.py`. Pas de fonction définie ici.
+
+### `scripts/verify_audit_chain.py`
+
+Petit script de validation de l'exemple d'audit.
+
+- `verify_audit_chain(trace_path)` : lit le JSON, recalcule la chaîne SHA-256 selon `prev_hash || step_order || agent || payload_summary`, exige que chaque hash corresponde puis vérifie `trace_sha256`. Affiche un message PASS et retourne `True`; une incohérence provoque un `assert`.
+- Le bloc principal calcule la racine du dépôt et lance la fonction sur `examples/rover_audit_trace.json`.
+
+---
+
+## 15. `examples/`
+
+Les exemples sont des données de référence, non du code exécutable.
+
+- `rover_v1.0.input1.json` : contrat initial du rover avec exigences, sous-systèmes, valeurs, références de spans et hash canonique.
+- `rover_v1.1.input1.json` : version révisée qui référence le hash précédent dans `parent_sha256`, avec notamment une nouvelle limite de masse et un arbitrage batterie. Son hash canonique propre est celui de la version révisée.
+- `rover_v1.0.sysml` : représentation SysML du rover : exigences, parties et assemblage.
+- `rover_audit_trace.json` : exemple d'étapes d'audit liées par hashes et comprenant un hash de trace final.
+
+---
+
+## 16. `static/`
+
+### `static/index.html`
+
+Application navigateur dans un seul fichier HTML : structure de page, styles Tailwind, icônes Lucide, rendu des données et fonctions JavaScript. Les modèles statiques dans `CANONICAL_MODELS` servent de démos; les réponses du backend alimentent aussi cette structure.
+
+#### Fonctions JavaScript de l'interface
+
+- `setPersonaMode(mode)` : bascule la barre latérale entre présentation métier et expert, ajuste les onglets et réinitialise l'onglet actif.
+- `renderModelToSidebar(modelKey)` : choisit les données canoniques du modèle, remplit la synthèse, les références PDF et les alertes métier, puis actualise les éléments d'interface.
+- `switchTab(tabName)` : masque tous les panneaux et active celui dont l'identifiant correspond.
+- `switchMetierTab(subTab)` : mappe les sous-onglets métier (PDF, alertes/zones, statut, fiche) vers les onglets généraux.
+- `toggleTechnicalDetails(techId)` : affiche ou cache l'élément d'identifiant donné.
+- `showToast(message, type)` : crée une notification temporaire avec couleur et icône selon le type.
+- `confirmValidation(btn)` : trouve la carte de revue parente, la marque comme validée, met à jour son badge, recalcule la progression et affiche une confirmation locale.
+- `markAsFlagged(btn, topic)` : marque la carte comme alerte, met à jour son apparence, puis bascule l'interface vers les alertes métier.
+- `openQuickEdit(boxId)` : affiche le formulaire d'édition ciblé.
+- `cancelQuickEdit(boxId)` : cache ce formulaire.
+- `applyQuickEdit(boxId, title)` : ferme la boîte, affiche un message et actualise la progression. Le code de cette fonction ne renvoie pas une modification au backend ni ne recalcule réellement les invariants; le texte de confirmation décrit une intention UX.
+- `validateAllEligible()` : marque toutes les cartes de revue comme validées et rafraîchit les badges.
+- `filterReviewCards(filterType)` : montre toutes les cartes, seulement les alertes ou seulement les éléments en attente; met aussi en évidence le bouton de filtre cliqué.
+- `updateReviewProgress()` : compte les cartes validées, alertes et en attente, met à jour le pourcentage et les libellés des filtres.
+- `toggleDetails()` : ouvre/ferme un panneau de détails PLM et tourne son chevron.
+- `togglePLMConfigForm()` : ouvre/ferme la configuration PLM.
+- `testPLMConnection()` : lit URL/jeton, valide que l'URL existe puis appelle `/api/plm/test-connection`; affiche le message reçu et restaure le bouton même en cas d'erreur.
+- `exportPLMPayload()` : demande le payload JSON au serveur, crée un lien de téléchargement navigateur et affiche une alerte en cas d'échec.
+- `handleFileSelected(e)` : garde le fichier sélectionné en mémoire JavaScript et affiche son nom dans le badge de pièce jointe.
+- `removeAttachment()` : efface le fichier de l'état local et réinitialise le champ fichier.
+- `usePrompt(text)` : remplit la zone de texte avec un exemple puis déclenche l'envoi.
+- `handleSendMessage(e)` : bloque l'envoi vide, lit le fichier (PDF/DOC/DOCX encodé en base64, autres fichiers en texte), ajoute le message au chat, affiche l'animation d'agents, envoie le POST au backend avec la clé personnalisée éventuelle, affiche les erreurs HTTP, puis met à jour les modèles, la barre latérale et la carte de résultat. L'animation de progression affichée est une présentation côté navigateur; elle ne constitue pas un journal fidèle des événements réels du serveur.
+- `switchViewpoint(btn, cardId, modelKey, viewLevel)` : change le style du bouton et sélectionne l'image de démonstration ou le diagramme correspondant au niveau système, composants ou actions.
+- `scrollChat()` : fait défiler le flux de conversation jusqu'à son bas.
+- `logOrchestrator(msg)` : ajoute un message horodaté dans le journal visible de l'orchestrateur.
+- `copyCode()` : copie le contenu de la zone de code SysML via l'API Clipboard et confirme par une alerte.
+- `resetSidebar()` : remet à l'état initial les panneaux métier et expert, le code, les alertes, la traçabilité et le journal.
+- `resetConversation()` : vide les messages, réaffiche l'écran d'accueil, vide le champ et pièce jointe, puis réinitialise la barre latérale.
+- `sleep(ms)` : retourne une promesse résolue après `ms` millisecondes; sert aux transitions d'animation.
+- `toggleMobileSidebar()` : ouvre ou ferme la barre latérale sur écran mobile ainsi que son fond de superposition.
+- `toggleGeminiKeyPanel()` : affiche ou cache le panneau de clé Gemini.
+- `refreshGeminiKeyStatus()` : affiche la clé utilisateur masquée depuis localStorage; sinon interroge l'endpoint de statut pour afficher clé par défaut, absente ou serveur hors ligne.
+- `saveGeminiApiKey()` : si le champ est vide, supprime la clé personnalisée locale; sinon l'envoie au backend pour validation, la conserve dans localStorage si valide, affiche le résultat et réactive le bouton dans tous les cas.
+- Le gestionnaire `DOMContentLoaded` appelle `resetSidebar()` et `refreshGeminiKeyStatus()` au chargement.
+
+#### Ressources statiques observées
+
+Les images non dynamiques présentes directement dans `static/` sont `battery_ibd_rendered.png`, `diagram_action_flow.png`, `diagram_charging_system_overview.png`, `diagram_system_overview.png` et `sysml_ibd_official_rendered.png`. Elles servent de schémas ou de vues de démonstration/de secours.
+
+#### `static/generated/`
+
+- `.gitkeep` : maintient le dossier dans Git même s'il est autrement vide.
+- `dyn_<projet>_<vue>.png` : diagrammes générés; les suffixes visibles incluent `context_bdd`, `ibd`, `par`, `stm` et `act`. Exemples : agribot, agrowing_s2, chargegrid_v2, customsystem, machine_de_remplissage_et_bouchage_de_flacons, probeam_x400, rover_autonome_24v, smartlift, smartlock et système_de_freinage_électrique.
+- `plm_payload_battery.json` et `plm_payload_powertrain.json` : exemples d'exports d'interopérabilité.
+- `rapport_synthese_metier_*.pdf` : rapports générés pour les projets de démonstration, battery et powertrain.
+- Les noms de rapports présents au moment de l'inventaire sont `rapport_synthese_metier_battery.pdf`, `rapport_synthese_metier_dyn_agribot.pdf`, `rapport_synthese_metier_dyn_agrowing_s2.pdf`, `rapport_synthese_metier_dyn_chargegrid_v2.pdf`, `rapport_synthese_metier_dyn_customsystem.pdf`, `rapport_synthese_metier_dyn_machine_de_remplissage_et_bouchage_de_flacons.pdf`, `rapport_synthese_metier_dyn_probeam_x400.pdf` et `rapport_synthese_metier_powertrain.pdf`.
+
+Ces noms de fichiers sont des sorties enregistrées; ils ne définissent pas de logique supplémentaire. La création est pilotée par les routes et fonctions décrites plus haut.
+
+Inventaire des PNG actuellement présents dans `static/generated/` :
+
+- Agribot : `dyn_agribot_context_bdd.png`, `dyn_agribot_ibd.png`, `dyn_agribot_par.png`, `dyn_agribot_stm.png`.
+- Agrowing S2 : `dyn_agrowing_s2_context_bdd.png`, `dyn_agrowing_s2_ibd.png`, `dyn_agrowing_s2_par.png`, `dyn_agrowing_s2_stm.png`.
+- ChargeGrid v2 : `dyn_chargegrid_v2_context_bdd.png`, `dyn_chargegrid_v2_ibd.png`, `dyn_chargegrid_v2_par.png`, `dyn_chargegrid_v2_stm.png`.
+- CustomSystem : `dyn_customsystem_context_bdd.png`, `dyn_customsystem_ibd.png`.
+- Machine de remplissage et bouchage : `dyn_machine_de_remplissage_et_bouchage_de_flacons_context_bdd.png`, `dyn_machine_de_remplissage_et_bouchage_de_flacons_ibd.png`, `dyn_machine_de_remplissage_et_bouchage_de_flacons_par.png`, `dyn_machine_de_remplissage_et_bouchage_de_flacons_stm.png`.
+- ProBeam X400 : `dyn_probeam_x400_context_bdd.png`, `dyn_probeam_x400_ibd.png`, `dyn_probeam_x400_par.png`, `dyn_probeam_x400_stm.png`.
+- Rover autonome 24 V : `dyn_rover_autonome_24v_context_bdd.png`, `dyn_rover_autonome_24v_ibd.png`, `dyn_rover_autonome_24v_par.png`, `dyn_rover_autonome_24v_stm.png`.
+- SmartLift : `dyn_smartlift_context_bdd.png`, `dyn_smartlift_ibd.png`, `dyn_smartlift_stm.png`.
+- SmartLock : `dyn_smartlock_act.png`, `dyn_smartlock_context_bdd.png`, `dyn_smartlock_ibd.png`, `dyn_smartlock_par.png`.
+- Système de freinage électrique : `dyn_syst_me_de_freinage_lectrique_context_bdd.png`, `dyn_syst_me_de_freinage_lectrique_ibd.png`, `dyn_syst_me_de_freinage_lectrique_par.png`, `dyn_syst_me_de_freinage_lectrique_stm.png`.
+
+---
+
+## 17. `tests/`
+
+Chaque fichier pytest contient des fonctions de test. Elles ne sont pas appelées par l'application; pytest les exécute pour vérifier le comportement. Les préfixes `_` indiquent ici des helpers privés, souvent utilisés pour charger des exemples ou fabriquer des objets de test.
+
+### `test_agribot_pipeline.py`
+
+- `test_agribot_cdc_parsing_and_physics_verdict()` : vérifie l'extraction d'un CDC AgriBot, la construction du modèle et la décision sur les contraintes physiques.
+
+### `test_antlr_compiler.py`
+
+- `_load_rover_v10()` : charge les données de référence du rover pour les tests.
+- `test_render_and_compile_rover_v10()` : rend le template Rover puis vérifie sa syntaxe.
+- `test_compiler_rejects_injected_syntax_errors()` : vérifie que des fautes de syntaxe fabriquées donnent un rejet.
+- `test_repair_loop_recovers_from_syntax_fault()` : vérifie qu'un modèle cassé peut être réparé puis validé.
+- `broken_validator(code)` : validateur local de ce test, qui simule une erreur tant que le texte `REPAIRED` n'est pas présent, puis délègue au validateur réel.
+- `repair(code, _diags)` : réparateur local de ce test; ajoute `REPAIRED` pour simuler la correction.
+- `test_missing_template_raises_e11()` : vérifie l'erreur attendue quand le template n'existe pas.
+
+### `test_cahier_recette_in05.py`
+
+- `test_in05_binary_pdf_stream_is_blocked()` : vérifie le blocage d'un flux PDF binaire non extrait.
+- `test_in05_compressed_or_unreadable_file_placeholder_is_blocked()` : vérifie le refus d'un contenu présenté comme illisible ou compressé.
+- `test_in05_insufficient_content_is_blocked()` : vérifie le seuil minimal de contenu alphabétique.
+- `test_no_phantom_battery_calculated_for_pure_software()` : évite d'inventer une batterie physique pour un besoin logiciel.
+- `test_server_returns_422_on_in05_blocked_payload()` : vérifie que le serveur convertit ce blocage en HTTP 422.
+
+### `test_diagram_selector.py`
+
+- `_MockDiagramLLM.complete()` : faux fournisseur qui renvoie un plan de diagrammes déterministe.
+- `test_llm_provider_decides_diagrams_using_motte_rules()` : vérifie l'utilisation et le rendu d'un plan choisi par LLM.
+- `test_offline_fallback_chooses_relevant_views_without_modes_or_with_budgets()` : vérifie le choix heuristique hors ligne, notamment IBD/PAR pour un cas budgété.
+- `test_agrowing_s2_excludes_editorial_sections_and_extracts_connections()` : vérifie que les titres éditoriaux ne deviennent pas composants et que les liens/budgets sont extraits.
+- `test_plantuml_source_and_png_rendering()` : vérifie la structure de source PlantUML et la production d'un fichier PNG.
+- `test_pdf_report_embeds_sysml_code_below_each_diagram()` : crée un rapport puis vérifie que le code SysML est bien inclus sous les vues.
+
+### `test_double_oracle_independence.py`
+
+- `_StubProvider.__init__()` et `_StubProvider.complete()` : fournisseur simulé avec une réponse choisie par le test.
+- `_load_rover_v10()` : charge le contrat exemple.
+- `test_formal_oracle_passes_valid_rover_v10()` : vérifie qu'un modèle rover valide passe l'oracle formel.
+- `test_formal_oracle_catches_attribute_drift_and_budget_violation()` : introduit des divergences de valeur ou de budget et vérifie leur détection.
+- `test_cognitive_oracle_handles_valid_and_malformed_e09()` : vérifie réponse cognitif valide et conversion d'une réponse mal formée en E-09/ambiguïté.
+
+### `test_input1_hash.py`
+
+- `canonical_sha256()` : helper de calcul utilisé pour comparer les empreintes des exemples.
+- `test_rover_v10_hash()` : protège l'empreinte publiée de la version 1.0.
+- `test_rover_v11_hash()` : protège l'empreinte publiée de la version 1.1.
+
+### `test_livrable2_loops.py`
+
+- `MockLLMProvider.__init__()` et `complete()` : enregistre les prompts et renvoie une réponse déterministe.
+- `test_clean_sysml_fences()` : teste le retrait des balises Markdown autour du SysML.
+- `test_complete_sysml_satisfaction_loop()` : vérifie l'injection des relations manquantes et la validité syntaxique après ajout.
+- `test_repair_sysml_syntax_loop()` : vérifie la correction des erreurs par le LLM simulé et la transmission de règles mémorisées.
+- `test_orchestrator_two_level_memory()` : vérifie l'ajout puis l'effacement des alertes temporaires sans perte des règles durables.
+- `test_livrable2_pipeline_auto_satisfaction()` : vérifie que le pipeline génère un modèle valide, atteint le rappel demandé et construit l'eBOM.
+- `test_agent1_rag_pointers_and_agent2_incose_rules()` : vérifie le repérage d'une annexe et les alertes de termes vagues.
+- `test_hybrid_dossier_preserves_natural_language_in_sysml_doc()` : vérifie que le contexte qualitatif passe du CDC à INPUT 1 puis au commentaire SysML.
+
+### `test_matrix_m5_causal_chain.py`
+
+- `verify_causal_chain()` : helper de test qui observe les faits causaux autour du calcul de puissance.
+- `test_mutant_17_rejected()` : vérifie qu'une mutation invalide est rejetée.
+- `test_legitimate_power_subsystem_accepted()` : vérifie qu'un sous-système d'alimentation légitime n'est pas rejeté à tort.
+
+### `test_mutation_bench.py`
+
+- `_load_rover_v10()` : charge le modèle d'exemple servant de base aux mutations.
+- `_is_killed()` : applique l'oracle à un mutant et indique s'il a été détecté.
+- `test_calibration_ms100()` : vérifie le niveau de détection de la série calibration selon le seuil prévu.
+- `test_hold_out_ms_above_75()` : vérifie la détection sur la série indépendante hold-out.
+- `test_healthy_model_not_flagged()` : contrôle que le modèle sain reste accepté.
+
+### `test_orchestrator_e2e.py`
+
+- `_StubProvider.__init__()` et `complete()` : fournisseur LLM factice pour les essais reproductibles.
+- `_load_rover_v10()` : charge l'INPUT 1 de référence.
+- `test_end_to_end_pipeline_certifies_rover_v10()` : vérifie génération, verdict certifié et intégrité de la trace.
+- `test_formal_fail_overrides_cognitive_conforme()` : confirme qu'un échec formel l'emporte sur un avis cognitif favorable.
+- `test_e09_and_human_timeout_yield_blocked_on_human()` : vérifie la réponse illisible et l'expiration humaine.
+- `test_tampered_input1_raises_e07()` : altère le contenu scellé et attend l'erreur de hash E-07.
+- `test_tampered_audit_trace_raises_e12()` : modifie une étape d'audit et attend E-12.
+
+### `test_physics_calculator.py`
+
+- `_load_rover_components()` : extrait la liste de composants de l'exemple.
+- `test_rover_v10_20ah_triggers_soft_warning()` : vérifie que la batterie de 20 Ah n'atteint pas le budget d'autonomie.
+- `test_rover_v10_28ah_satisfies_all_budgets()` : vérifie le résultat du dimensionnement de 28 Ah.
+- `test_rover_v11_28ah_mass_reduction()` : vérifie la masse révisée de la version 1.1.
+- `test_autonomy_validation_errors()` : teste les refus de paramètres invalides.
+
+### `test_physics_sensitivity.py`
+
+- `compute_autonomy_minutes()` : helper de calcul utilisé pour explorer les variantes.
+- `test_lidar_power_included()` : vérifie que la puissance LiDAR contribue au total de charge.
+- `test_dod_sensitivity_rover()` : compare l'autonomie du rover selon le DoD.
+
+### `test_physics_vs_llm.py`
+
+- `compute_autonomy()` : calcul de référence indépendant utilisé dans le test.
+- `test_module5_catches_arithmetic_llm_error()` : démontre que le calcul déterministe n'accepte pas une autonomie arithmétiquement incorrecte annoncée par un LLM.
+
+### `test_reproducibility.py`
+
+- `test_reproducible_hash_chain()` : vérifie que recalculer la chaîne d'empreintes sur les données de référence donne le même résultat.
+
+### `test_rfc8785_conformance.py`
+
+- `test_rfc8785_number_serialization()` : teste les cas de sérialisation des nombres pour la canonicalisation JCS/RFC 8785.
+
+### `test_server_api.py`
+
+- `_load_rover_v10()` : charge l'enveloppe Rover d'exemple.
+- `test_root_serves_existing_frontend()` : vérifie que `/` renvoie une page HTML.
+- `test_legacy_run_pipeline_still_works()` : vérifie la réponse JSON de l'endpoint principal.
+- `test_v2_verify_input1_endpoint_passes_and_rejects_tampering()` : couvre l'endpoint de vérification avec l'INPUT 1 exemple.
+- `test_agribot_prompt_runs_dynamically_and_exports_pdf()` : vérifie génération AgriBot, identifiants et export PDF.
+- `test_probeam_x400_prompt_runs_dynamically_without_battery_fallback()` : vérifie parsing d'un CDC de projecteur, exigences, comportement sur prompt aplati et PDF.
+- `test_prose_specification_without_cdc_keyword_never_falls_back_to_battery()` : vérifie qu'un texte SmartLift sans format CDC explicite ne bascule pas vers un modèle batterie.
+
+### `test_span_integrity.py`
+
+- `_build_pdf_bytes()` : fabrique un PDF en mémoire pour éviter un fichier de test externe.
+- `test_nfkc_ligatures_and_soft_hyphens()` : vérifie la normalisation Unicode et le traitement des césures.
+- `test_pdf_extraction_zero_indexed_page_and_bbox()` : vérifie page, texte et coordonnées extraits.
+- `test_rotated_page_raises_e02()` : vérifie le rejet d'une page tournée.
+- `test_chunk_spans_respects_200_word_limit()` : vérifie la limite de mots des chunks.
+
+---
+
+## 18. Fichiers générés et caches
+
+- `__pycache__/` et `*.pyc` : bytecode de Python généré automatiquement à l'import.
+- `.pytest_cache/` : état et identifiants des tests de la dernière exécution pytest.
+- `elk_layout/node_modules/` : bibliothèques installées par npm.
+- `static/generated/` : images, payloads JSON et PDF créés ou conservés comme exemples.
+
+Ces éléments ne remplacent pas les fichiers source et peuvent être recréés. Les caches de tests et bytecode ne sont pas destinés à être édités manuellement.
+
+---
+
+## 19. Petite carte des termes
+
+- **CDC** : cahier des charges, description du besoin.
+- **ConOps** : concept d'opération, contexte et mission d'utilisation du système.
+- **INPUT 1** : objet structuré contenant les exigences et composants extraits du CDC.
+- **JCS / RFC 8785** : format canonique de JSON qui permet de calculer une empreinte stable.
+- **SysML v2** : langage textuel de modélisation de systèmes généré par le projet.
+- **`part def`** : définition d'un type de composant SysML.
+- **Port `in` / `out`** : interface d'entrée ou de sortie d'un composant.
+- **`connect`** : connexion d'un port à un autre dans l'assemblage.
+- **`satisfy`** : relation indiquant qu'un élément du modèle répond à une exigence.
+- **eBOM** : liste structurée des éléments/composants à inclure dans la nomenclature.
+- **DoD** : profondeur de décharge retenue pour calculer l'énergie utilisable d'une batterie.
+- **IBD** : diagramme de structure interne et de connexions.
+- **BDD / context_bdd** : diagramme de blocs ou vue de contexte.
+- **STM** : diagramme d'états et de transitions.
+- **PAR** : vue paramétrique/budgets.
+- **ACT** : diagramme d'activité ou séquence fonctionnelle.
+- **LLM** : modèle de langage appelé pour certaines extractions, réparations ou revues.
+- **Oracle formel** : contrôles déterministes de cohérence et de budget.
+- **Oracle cognitif** : avis sémantique du LLM, qui complète mais ne remplace pas les contrôles déterministes.

@@ -131,18 +131,6 @@ def _slugify_part_name(label: str) -> str:
     return name
 
 
-def is_structured_cdc(prompt: str) -> bool:
-    """Return True for any multi-clause engineering specification (not just short V1 demo keywords)."""
-    spec_text = _isolate_specification_section(prompt)
-    if _REQ_LINE_RE.search(spec_text):
-        return True
-    if _MASS_RE.search(spec_text) and (_POWER_RE.search(spec_text) or _VOLT_RE.search(spec_text)):
-        return True
-    if len(_COMP_LINE_RE.findall(spec_text)) >= 2:
-        return True
-    return len(spec_text) > 200
-
-
 _EXTRACTION_SYSTEM_PROMPT = """Tu es un ingénieur MBSE. Extrais la structure d'un cahier des charges en JSON strict.
 Règles critiques :
 1. N'inclus JAMAIS les rubriques éditoriales ou contraintes globales (ex: Objectif, Mission, Contraintes, Environnement) dans "components".

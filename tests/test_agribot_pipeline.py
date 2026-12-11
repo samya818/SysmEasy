@@ -1,6 +1,5 @@
 """End-to-end test for the AgriBot specification prompt using the Livrable 2 pipeline."""
 
-from sysmeasy.elicitation.nl_parser import is_structured_cdc
 from sysmeasy.livrable2_pipeline import run_livrable2_pipeline
 
 AGRIBOT_PROMPT = """
@@ -23,7 +22,6 @@ Composants nominaux :
 
 
 def test_agribot_cdc_parsing_and_physics_verdict():
-    assert is_structured_cdc(AGRIBOT_PROMPT) is True
     result = run_livrable2_pipeline(AGRIBOT_PROMPT)
 
     assert result.project_name == "AgriBot"
