@@ -876,6 +876,25 @@ def render_plantuml_to_png(puml_source: str, output_path: str, timeout_s: float 
     """Render PlantUML to PNG via Kroki, then plantuml.com. Returns (ok, error message)."""
     headers = {"Content-Type": "text/plain; charset=utf-8", "User-Agent": "SysmEasy/3.0"}
     errors: list[str] = []
+    puml_source = (
+        puml_source.replace("\r", "")
+        .replace("\t", "  ")
+        .replace("\x00", "")
+        .replace("«", "")
+        .replace("»", "")
+    )
+    if not puml_source.startswith("@startuml"):
+        puml_source = "@startuml\n" + puml_source
+    if not puml_source.endswith("@enduml"):
+        puml_source = puml_source.rstrip() + "\n@enduml"
+
+    def http_error_detail(exc: urllib.error.HTTPError) -> str:
+        try:
+            body = exc.read().decode("utf-8", errors="replace").strip()
+        except Exception:
+            body = ""
+        return f"HTTP {exc.code}" + (f" : {body[:180]}" if body else "")
+
     try:
         req = urllib.request.Request(_KROKI_URL, data=puml_source.encode("utf-8"), headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
@@ -885,6 +904,8 @@ def render_plantuml_to_png(puml_source: str, output_path: str, timeout_s: float 
                 f.write(png_bytes)
             return True, ""
         errors.append("Kroki : réponse non PNG")
+    except urllib.error.HTTPError as exc:
+        errors.append(f"Kroki : {http_error_detail(exc)}")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         errors.append(f"Kroki : {exc}")
     try:
@@ -896,6 +917,8 @@ def render_plantuml_to_png(puml_source: str, output_path: str, timeout_s: float 
                 f.write(png_bytes)
             return True, ""
         errors.append("PlantUML : réponse non PNG")
+    except urllib.error.HTTPError as exc:
+        errors.append(f"PlantUML : {http_error_detail(exc)}")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         errors.append(f"PlantUML : {exc}")
     message = "Rendu du diagramme impossible (" + " ; ".join(errors) + ")."

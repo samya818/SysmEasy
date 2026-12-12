@@ -43,6 +43,33 @@ def test_llm_provider_decides_diagrams_using_motte_rules(tmp_path: Path):
     assert all(Path(d["img_path"]).is_file() for d in rendered)
 
 
+def test_llm_plan_may_contain_one_view():
+    from sysmeasy.methodology.diagram_selector import _parse_llm_plan
+
+    plan = _parse_llm_plan(json.dumps({
+        "methodology": "MagicGrid",
+        "diagrams": [{
+            "type": "act",
+            "title": "Flux principal",
+            "comment": "Vue unique de l'enchaînement.",
+        }],
+    }))
+
+    assert plan is not None
+    assert [diagram.type for diagram in plan.diagrams] == ["act"]
+
+
+def test_explicit_single_view_request_is_respected_by_fallback():
+    from sysmeasy.methodology.diagram_selector import _heuristic_motte_plan
+
+    res = run_livrable2_pipeline(
+        "Génère un seul diagramme complet pour un système avec plusieurs composants."
+    )
+    plan = _heuristic_motte_plan(res, "Génère une seule vue détaillée.")
+
+    assert len(plan.diagrams) == 1
+
+
 def test_offline_fallback_chooses_relevant_views_without_modes_or_with_budgets(tmp_path: Path):
     from tests.test_agribot_pipeline import AGRIBOT_PROMPT
 

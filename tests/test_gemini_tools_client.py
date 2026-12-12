@@ -108,7 +108,24 @@ def test_client_sticks_to_the_model_that_answered():
     with patch("urllib.request.urlopen") as urlopen:
         urlopen.side_effect = [
             __import__("urllib.error").error.HTTPError("u", 429, "quota", {}, BytesIO(b"{}")),
-        ] * 3 + [_FakeHTTPResponse({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})]
+        ] + [_FakeHTTPResponse({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})]
         with patch("time.sleep"):
             resp = client.chat_with_tools("sys", [{"role": "user", "parts": [{"text": "x"}]}])
     assert resp.model == "m2" and client.models[0] == "m2"
+
+
+def test_client_reports_quota_exhaustion_concisely():
+    client = GeminiToolsClient(api_key="k", model="m1")
+    quota_error = __import__("urllib.error").error.HTTPError(
+        "u", 429, "quota", {}, BytesIO(b'{"error":{"message":"quota exceeded"}}')
+    )
+    with patch("urllib.request.urlopen", side_effect=[quota_error]):
+        with patch("time.sleep"):
+            try:
+                client.chat_with_tools("sys", [{"role": "user", "parts": [{"text": "x"}]}])
+            except RuntimeError as exc:
+                message = str(exc)
+            else:
+                raise AssertionError("Expected quota exhaustion")
+    assert "Quota Gemini épuisé" in message
+    assert "HTTP 429" not in message

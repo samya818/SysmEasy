@@ -112,7 +112,9 @@ class GeminiToolsClient:
                 except urllib.error.HTTPError as exc:
                     detail = exc.read().decode("utf-8", errors="ignore")[:300]
                     errors.append(f"{mdl} HTTP {exc.code}: {detail}")
-                    if exc.code in (429, 500, 503) and attempt < 2:
+                    if exc.code == 429:
+                        break
+                    if exc.code in (500, 503) and attempt < 2:
                         time.sleep(4 * (attempt + 1))
                         continue
                     if exc.code in (404, 429, 500, 503):
@@ -125,6 +127,12 @@ class GeminiToolsClient:
                         continue
                     break
 
+        quota_exhausted = any("HTTP 429" in error for error in errors)
+        if quota_exhausted:
+            raise RuntimeError(
+                "Quota Gemini épuisé pour tous les modèles disponibles. "
+                "Vérifiez votre plan et facturation Google Gemini, puis réessayez plus tard."
+            )
         raise RuntimeError("Échec appel Gemini : " + " | ".join(errors))
 
     @staticmethod

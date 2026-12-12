@@ -69,6 +69,21 @@ def _domain_to_port_def(domain: str) -> str:
     return f"{clean}Port" if not clean.endswith("Port") else clean
 
 
+def _requirement_technical_id(raw_id: str) -> str:
+    """Convert a human requirement label into a resolvable SysML identifier."""
+    clean = re.sub(r"[^A-Za-z0-9]", "", str(raw_id or "REQ"))
+    match = re.fullmatch(r"(?i)REQ([0-9]+)", clean)
+    if match:
+        return f"REQ_{int(match.group(1)):02d}"
+    clean = re.sub(r"^[^A-Za-z_]+", "", clean)
+    return clean or "REQ_01"
+
+
+def _requirement_usage_name(raw_id: str) -> str:
+    technical_id = _requirement_technical_id(raw_id)
+    return re.sub(r"_([0-9]+)$", r"\1", technical_id).lower()
+
+
 def _extract_states_for_sysml(conops: str, spec_text: str) -> tuple[list[str], list[str]]:
     """Extract operational modes/states from spec text generically.
     
@@ -136,12 +151,15 @@ def _render_livrable2_sysml(
         lines.append("")
 
     for req in requirements:
+        requirement_def = _requirement_technical_id(req["id"])
+        requirement_usage = _requirement_usage_name(req["id"])
         lines.extend([
-            f"    requirement def '{req['id']}' {{",
+            f"    requirement def {requirement_def} {{",
             f"        doc /* {req['name']}: {req['target']} */",
             f"        attribute targetValue : Real = {req['numerical_val']};",
             f"        attribute unit : String = \"{req['unit']}\";",
             "    }",
+            f"    requirement {requirement_usage} : {requirement_def};",
         ])
     lines.append("")
 
@@ -261,7 +279,8 @@ def _render_livrable2_sysml(
     # Top-level system instance & satisfy links (no self-reference inside part def)
     lines.append(f"    part system : {root_name};")
     for req in requirements:
-        lines.append(f"    satisfy '{req['id']}' by system;")
+        requirement_usage = _requirement_usage_name(req["id"])
+        lines.append(f"    satisfy {requirement_usage} by system;")
     lines.append("}")
     return "\n".join(lines) + "\n"
 

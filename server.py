@@ -121,7 +121,7 @@ async def update_gemini_key(req: GeminiKeyRequest):
     return JSONResponse({
         "success": True,
         "masked": masked,
-        "active_model": models[0] if models else "gemini-2.5-flash",
+        "active_model": models[0] if models else "gemini-3.5-flash-lite",
         "message": f"Clé Gemini validée ({models[0] if models else 'gemini'} actif).",
     })
 
@@ -509,7 +509,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 if __name__ == "__main__":
     print("=" * 60)
     print(" DÉMARRAGE DU SERVEUR AGENTIC SYSML V2 (ENSAM MEKNÈS)")
-    print(" 👉 Interface active sur : http://127.0.0.1:8000")
+    print(" Interface active sur : http://127.0.0.1:8000")
     print("=" * 60)
-    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=False)
 

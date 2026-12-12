@@ -62,12 +62,12 @@ def _check_traceability(model: SysMLModel, requirements: Iterable[Any], componen
     for rid in req_ids:
         if rid not in model.requirements:
             rep.missing_requirement_defs.append(rid)
-            rep.errors.append(Issue("REQ-DEF-MISSING", rid, f"Aucune `requirement def '{rid}'` dans le modèle.",
-                                    f"Ajouter `requirement def '{rid}' {{ doc /* texte de l'exigence */ }}`."))
+            rep.errors.append(Issue("REQ-DEF-MISSING", rid, f"Aucune `requirement def` correspondant à {rid} dans le modèle.",
+                                    f"Ajouter `requirement def REQ_XX {{ doc /* texte de l'exigence */ }}` puis son usage `requirement reqxx : REQ_XX;`."))
         if rid not in satisfied:
             rep.missing_satisfy.append(rid)
             rep.errors.append(Issue("REQ-SAT-MISSING", rid, f"L'exigence {rid} n'est satisfaite par aucun élément.",
-                                    f"Ajouter `satisfy '{rid}' by <bloc qui la réalise>;`."))
+                                    f"Créer les usages requis puis ajouter `satisfy reqxx by systemAssemblyInstance;`, sans relier directement deux définitions."))
     for rid in model.requirements:
         if req_ids and rid not in req_ids:
             rep.warnings.append(Issue("REQ-UNKNOWN", rid, f"{rid} est dans le modèle mais pas dans Input1."))

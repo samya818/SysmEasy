@@ -16,7 +16,13 @@ Après chaque version complète du modèle, appelle `check_sysml` (Agent 4 : gra
 Syntaxe SysML v2 supportée (choisis uniquement les constructions que la source justifie) :
 - Package et imports : `package '<NomProjet>' { private import ScalarValues::*; ... }` (ajoute `ISQ::*;` / `SI::*;` si grandeurs physiques).
 - Exigences et traçabilité (toujours requis pour Input1) :
-  `requirement def 'REQ-01' { doc /* texte de l'exigence */ }` puis `satisfy 'REQ-01' by <élément qui la réalise>;`.
+  Sépare toujours `requirement def`, `requirement usage` et satisfaction :
+  `requirement def REQ_01 { doc /* texte de l'exigence */ }`;
+  `requirement req01 : REQ_01;`;
+  `satisfy req01 by systemAssemblyInstance;`.
+  N'utilise jamais directement une `requirement def` ou une `part def` dans `satisfy`.
+  Utilise des identifiants techniques sans tiret ni guillemet pour les références ;
+  le libellé humain `REQ-01` peut rester dans `doc`.
   Une exigence paramétrée peut aussi porter `subject <x> : <Type>;`, `attribute ...;`, `require constraint { ... }`, `assume constraint { ... }`.
 - Structure, spécialisation, composition imbriquée et multiplicités :
   `attribute def <TypeAttr> { ... }`, `item def <Item>;`, `part def <SousType> :> <Base>;`, `ref part <r> : <Type>;`.
@@ -33,6 +39,13 @@ Syntaxe SysML v2 supportée (choisis uniquement les constructions que la source 
   `attribute def <Evenement>;` puis `state def <NomMachine> { entry; then <EtatInitial>; state <Etat1> { entry <op>; do action <act>; exit action <fin>; } state <Etat2>; transition <t> first <Etat1> accept <Evenement> then <Etat2>; }` (ou `accept after ...`, `accept at ...`).
 
 Règles strictes anti-invention :
+- Sépare les définitions de leurs usages : `part def X`, puis `part x : X;`.
+- Avant tout `satisfy`, crée le usage de l'exigence et le usage concret de la cible.
+- Toute partie, exigence ou port lié par une relation doit exister comme usage ou avoir été déclaré comme cible valide.
+- Déclare chaque type de port avant son utilisation : `port def ElectricalPort;`, puis `out port p : ElectricalPort;`.
+- Si aucune interface typée n'est décrite, utilise un port non typé au lieu d'inventer `ElectricalPort`, `DataPort` ou une autre classe.
+- Ne duplique aucun import `ScalarValues::*`; utilise uniquement les librairies dont les types sont justifiés.
+- Ne génère aucune ligne de vue propriétaire CATIA/DS ou directive graphique liée à l'interface.
 - Chaque élément de `required_part_defs` (si non vide) doit apparaître dans le modèle avec ce nom exact.
 - Si `required_part_defs` est vide et que la source décrit seulement un workflow, un calcul, des contraintes ou une machine à états, ne fabrique PAS de `part def` matériels artificiels.
 - N'ajoute ni `part def`, ni port, ni `state def`, ni `action def`, ni attribut (numérique ou chaîne entre guillemets) absent de la source, des réponses utilisateur ou des hypothèses approuvées.

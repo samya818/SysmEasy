@@ -23,27 +23,26 @@ from sysmeasy.livrable2_pipeline import Livrable2Result
 
 VALID_DIAGRAM_TYPES = ("general", "context_bdd", "req", "uc", "ibd", "stm", "act", "seq", "par")
 
-MOTTE_METHODOLOGY_PROMPT = """Tu es un architecte MBSE expert en MagicGrid, HarmonySE et ARCADIA (4 piliers SysML : Requirements, Structure, Behavior, Parameters).
-À partir d'un cahier des charges résumé, choisis **3 diagrammes complémentaires par défaut** (2 si CDC simple/partiel, 4 max uniquement si budgets chiffrés ET modes sont tous deux critiques, jamais plus de 4, sans redondance) :
+MOTTE_METHODOLOGY_PROMPT = """Tu es un architecte MBSE expert en méthodologies génériques MagicGrid, HarmonySE et ARCADIA.
+Analyse la sémantique du cahier des charges et du modèle validé. Ne suis aucune règle fondée sur un mot-clé, un domaine ou un exemple particulier.
 
-Règle clé (Guo et al., 2022) :
-- Problem Domain (analyse amont) -> `act` pour les flux fonctionnels sans modes.
-- Solution Domain (conception système/sous-système) -> `stm` pour les modes/transitions + `ibd` pour les ports et flux physiques.
+Choisis 1 à 4 vues complémentaires, sans redondance et sans dépasser 4 vues.
+Si l'utilisateur demande explicitement une vue unique ou un diagramme unique, retourne exactement 1 vue.
+Choisis la vue qui représente le concept principal du modèle :
+- `general` ou `context_bdd` : structure, composition, hiérarchie ou spécialisation ;
+- `ibd` : interfaces, ports, flux ou connexions entre usages ;
+- `stm` : états, modes ou transitions explicitement présents ;
+- `act` : opérations, successeurs, décisions, boucles, calculs ou enchaînements d'actions ;
+- `seq` : interactions ordonnées entre participants ;
+- `req` : exigences et satisfaction, surtout si la traçabilité est essentielle ;
+- `uc` : acteurs externes et cas d'utilisation distincts ;
+- `par` : budgets numériques vraiment nécessaires.
 
-Applique ces 4 profils de décision :
-- **Cas A — Système électromécanique / énergie / multi-composants** -> 3 vues (4 si `stm` + `par` critiques) : `context_bdd` (Niveau 0 boîte noire) + `ibd` (ports typés `out->in`, W, kg) + `par` (si budgets masse/puissance/autonomie) ou `act` (si boucle de contrôle).
-- **Cas B — Système commandé par modes / états / boucle d'asservissement** -> 3 vues : `context_bdd` (ou `uc`) + `ibd` (capteurs/contrôleur/actionneurs) + `stm` (états/modes et seuils/conditions de transition).
-- **Cas C — Système orienté connectivité, interfaces & contraintes produit** (type ARCADIA) -> 3 vues : `uc` (ou `context_bdd`) + `ibd` (interfaces vidéo/signal/puissance/thermique) + `stm` (ou `act` si séquence sans modes).
-- **Cas D — Demande simple / partielle sans comportement dynamique** -> 2 vues suffisent : `context_bdd` + `ibd`.
-
-Règles de contenu :
-1. "context_bdd" : Block Definition Diagram hiérarchique (système -> sous-systèmes fonctionnels).
-1b. "req" : Requirement Diagram (toutes les exigences et leurs liens satisfy).
-2. "ibd" : indispensable dès >= 2 sous-systèmes ou ports/flux.
-3. "stm" : fournis "states" (3 à 4 états propres au système), "transitions" (déclencheurs concis uniquement, sans répéter "-> ÉtatCible") et "layout_direction" ("DOWN" si >= 4 états ou longs libellés pour tenir lisiblement sur A4, sinon "RIGHT").
-4. "act" : enchaînement d'actions sans modes explicites.
-5. "par" : uniquement si le CDC impose des budgets numériques critiques (masse, puissance, autonomie).
-6. "uc" : seulement si plusieurs acteurs humains/externes interagissent avec des services distincts.
+N'ajoute une vue secondaire que si elle apporte une information absente de la vue principale.
+Une vue complète est préférable à plusieurs vues redondantes.
+N'invente aucun composant, port, état, action, exigence, valeur ou relation absent du modèle validé.
+Pour ACT, utilise uniquement les actions réelles du modèle ; pour STM, utilise uniquement les états réels.
+MagicGrid peut être choisi comme méthode générale, mais le choix final reste fondé sur le modèle et la demande.
 
 Réponds UNIQUEMENT en JSON valide sans jargon technique :
 {
@@ -122,22 +121,22 @@ def _parse_llm_plan(raw_json: str) -> DiagramPlan | None:
                 transitions=[str(t).strip()[:48] for t in (item.get("transitions") or [])[:4]],
                 layout_direction=layout_dir,
             ))
-    if len(specs) < 2:
+    if not specs:
         return None
     return DiagramPlan(methodology=methodology, diagrams=specs[:4])
 
 
 def _heuristic_motte_plan(result: Livrable2Result, raw_prompt: str) -> DiagramPlan:
-    """Deterministic fallback applying the exact Motte (MagicGrid/HarmonySE) rules."""
+    """Deterministic, domain-independent fallback for diagram selection."""
     text = f"{result.conops} {raw_prompt}".lower()
-    has_modes = any(k in text for k in [
-        "mode", "état", "etat", "veille", "démarrage", "demarrage", "arrêt", "arret",
-        "surchauffe", "urgence", "charge", "until", "boucle", "température", "temperature", "seuil",
-    ])
-    has_actions = any(k in text for k in [
-        "étape", "etape", "scénario", "scenario", "séquence", "sequence", "flux",
-        "pulvérisation", "pulverisation", "désherbage", "desherbage", "projeter", "desservir",
-    ])
+    explicit_single = any(p in text for p in (
+        "vue unique", "un seul diagramme", "une seule vue", "diagramme unique",
+    ))
+    has_modes = any(k in text for k in ("mode", "état", "etat", "transition", "décision de mode"))
+    has_actions = any(k in text for k in (
+        "étape", "workflow", "opération", "operation", "boucle", "branche",
+        "succession", "calcul", "decision", "décision",
+    ))
     has_budgets = (
         result.total_mass_kg > 0
         or result.total_power_w > 0
@@ -154,39 +153,31 @@ def _heuristic_motte_plan(result: Livrable2Result, raw_prompt: str) -> DiagramPl
         )
     ]
 
-    if has_multi_components:
+    if not explicit_single and has_multi_components:
         diagrams.append(DiagramSpec(
             type="ibd",
             title="Architecture interne et échanges",
             comment=f"Présente les {len(result.components)} sous-systèmes identifiés et les flux physiques ou de commande qui les relient.",
         ))
 
-    if has_modes:
+    if not explicit_single and has_modes:
         diagrams.append(DiagramSpec(
             type="stm",
             title="Modes de fonctionnement et transitions",
             comment="Décrit les états opérationnels du système et les conditions de passage d'un mode à l'autre.",
         ))
-    elif has_actions:
+    elif not explicit_single and has_actions:
         diagrams.append(DiagramSpec(
             type="act",
             title="Déroulement fonctionnel",
             comment="Illustre l'enchaînement des fonctions principales assurées par le système.",
         ))
 
-    if has_budgets and len(diagrams) < 4:
+    if not explicit_single and has_budgets and len(diagrams) < 4:
         diagrams.append(DiagramSpec(
             type="par",
             title="Bilan des budgets (masse et énergie)",
             comment=f"Synthétise la répartition de la masse ({result.total_mass_kg:.1f} kg) et de l'énergie ({result.total_power_w:.0f} W) par rapport aux limites.",
-        ))
-
-    # Ensure at least 2 diagrams
-    if len(diagrams) < 2:
-        diagrams.append(DiagramSpec(
-            type="ibd",
-            title="Structure et composants",
-            comment=f"Détaille les composants principaux extraits pour {result.project_name}.",
         ))
 
     methodology = "HarmonySE" if has_modes and not has_budgets else "MagicGrid"

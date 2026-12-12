@@ -70,6 +70,8 @@ def _resolve_gemini_models(api_key: str) -> list[str]:
             mid for mid in ids
             if mid.startswith("gemini-")
             and not any(x in mid for x in ("tts", "image", "audio", "embedding", "robotics", "computer"))
+            and "2.5-flash" not in mid
+            and "2.5-flash-lite" not in mid
         ]
         if candidates:
             def _score(name: str) -> tuple[int, int, tuple[int, ...]]:
@@ -87,7 +89,7 @@ def _resolve_gemini_models(api_key: str) -> list[str]:
             return _CACHED_GEMINI_MODELS
     except Exception:
         pass
-    return [os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")]
+    return [os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")]
 
 
 class EnvChatProvider:
@@ -141,6 +143,11 @@ class EnvChatProvider:
                 if idx < len(models_to_try) - 1:
                     continue
                 raise
+        if isinstance(last_exc, urllib.error.HTTPError) and last_exc.code == 429:
+            raise RuntimeError(
+                "Quota Gemini épuisé pour tous les modèles disponibles. "
+                "Vérifiez votre plan et facturation Google Gemini, puis réessayez plus tard."
+            )
         raise last_exc or RuntimeError("Aucun modèle LLM disponible.")
 
 

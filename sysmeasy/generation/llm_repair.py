@@ -66,7 +66,12 @@ def repair_sysml_syntax(
         "1. Respecte la grammaire OMG SysML v2 (accolades appariées, points-virgules en fin d'attributs/satisfy).\n"
         "2. Conserve TOUS les 'part def', 'requirement def', 'port' in/out et relations 'satisfy' cités dans le contexte.\n"
         "3. Ne supprime aucun composant ni aucune exigence pour masquer une erreur.\n"
-        "4. Réponds UNIQUEMENT avec le code SysML v2 brut corrigé, sans texte conversationnel, sans balises markdown."
+        "4. Sépare les définitions de leurs usages : requirement def / requirement usage, part def / part usage.\n"
+        "5. Pour satisfy, utilise uniquement des usages existants : `requirement req01 : REQ_01;` puis "
+        "`satisfy req01 by systemAssemblyInstance;`. Ne relie jamais directement deux définitions.\n"
+        "6. Déclare tout port def avant son usage ; si le type d'interface n'est pas décrit, utilise un port non typé.\n"
+        "7. N'ajoute aucune ligne de vue propriétaire CATIA/DS et ne duplique aucun import.\n"
+        "8. Réponds UNIQUEMENT avec le code SysML v2 brut corrigé, sans texte conversationnel, sans balises markdown."
         f"{memo_text}"
     )
 

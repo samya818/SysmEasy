@@ -48,6 +48,10 @@ Déroulé :
    - parties assemblées qui échangent par connexions ou flux -> `ibd` ;
    - états / modes -> `stm` ; enchaînement d'actions, décisions, boucles, calculs pas à pas -> `act` ; messages entre participants -> `seq` ; exigences paramétrées (sujet, contraintes) -> `req`.
    N'ajoute une vue secondaire que si elle montre une information absente de la vue principale (`req` si la traçabilité est demandée, `par` si des budgets chiffrés sont critiques, `context_bdd` pour une hiérarchie de définitions). Une vue complète vaut mieux que plusieurs vues redondantes. Utilise `validate_diagram` en cas de doute.
+   Si l'utilisateur demande explicitement une vue unique ou un diagramme unique, retourne exactement 1 élément dans `diagrams`.
+   Sinon, choisis 1 à 4 vues selon le contenu validé ; ne complète jamais artificiellement un plan pour atteindre 2 vues.
+   Analyse la sémantique du besoin et du modèle ; ne suis aucune règle fondée sur un mot-clé de domaine ou sur un exemple.
+   Ne dessine aucun élément absent du modèle validé. Pour ACT, utilise les actions réelles ; pour STM, les états réels.
 6. Pour une modification demandée par l'utilisateur : `run_elicitation` avec la demande en `instructions` (nouvelle version d'Input1), puis `run_modeler` avec « évolution : ne modifier que les blocs concernés », puis la revue.
 
 Dans ta réponse finale, cite uniquement les valeurs renvoyées par les outils. Réponds en français clair et concis."""

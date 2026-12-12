@@ -7,7 +7,11 @@ from sysmeasy.generation.llm_repair import (
     repair_sysml_syntax,
 )
 from sysmeasy.validation.antlr_compiler import check_sysml_syntax
-from sysmeasy.livrable2_pipeline import run_livrable2_pipeline, _compute_satisfy_recall
+from sysmeasy.livrable2_pipeline import (
+    run_livrable2_pipeline,
+    _compute_satisfy_recall,
+    _render_livrable2_sysml,
+)
 
 
 class MockLLMProvider:
@@ -25,6 +29,33 @@ class MockLLMProvider:
 def test_clean_sysml_fences():
     fenced = "```sysml\npackage Test {}\n```"
     assert clean_sysml_fences(fenced) == "package Test {}"
+
+
+def test_rendered_sysml_uses_requirement_usages_and_top_usage():
+    sysml = _render_livrable2_sysml(
+        "Rover",
+        "Rover autonome.",
+        [{
+            "id": "REQ-01",
+            "name": "Autonomie",
+            "target": "Autonomie minimale",
+            "numerical_val": 90.0,
+            "unit": "min",
+        }],
+        [{
+            "name": "Battery",
+            "mass_kg": 2.0,
+            "power_w": 10.0,
+            "ports": [],
+        }],
+    )
+
+    assert "requirement def REQ_01 {" in sysml
+    assert "requirement req01 : REQ_01;" in sysml
+    assert "satisfy req01 by system;" in sysml
+    assert "requirement def 'REQ-01'" not in sysml
+    assert "satisfy 'REQ-01'" not in sysml
+    assert sysml.count("private import ScalarValues::*;") == 1
 
 
 def test_repair_sysml_syntax_loop():
