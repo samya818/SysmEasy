@@ -50,7 +50,7 @@ FIXED = """package TrappeGuideeSystem {
     attribute def CmdMonter;
     attribute def CmdDescendre;
     attribute def FinCourse;
-    requirement def 'REQ-01' { doc /* Ouvrir la trappe. */ }
+    requirement def REQ_01 { doc /* Ouvrir la trappe. */ }
     part def Alimentation { out port p_out : PowerPort; }
     part def ActionneurMoteur {
         in port p_power_in : PowerPort;
@@ -72,7 +72,9 @@ FIXED = """package TrappeGuideeSystem {
         connect interfaceCommande.p_sig to actionneurMoteur.p_cmd_in;
         connect capteursPosition.p_sig to actionneurMoteur.p_sensor_in;
     }
-    satisfy 'REQ-01' by SystemContext;
+    part systemContext : SystemContext;
+    requirement req01 : REQ_01;
+    satisfy req01 by systemContext;
     state def VerinStateMachine {
         entry; then Repos;
         state Repos;
@@ -244,7 +246,7 @@ def test_quoted_names_from_a_real_gemini_model_are_resolved():
     code = """package 'Trappe' {
     port def PowerPort;
     port def SignalPort;
-    requirement def 'REQ-01' { doc /* Arrêt en fin de course. */ }
+    requirement def REQ_01 { doc /* Arrêt en fin de course. */ }
     part def 'Actionneur moteur (vérin électrique)' {
         in port p_power_in : PowerPort;
         in port p_cmd_in : SignalPort;
@@ -258,12 +260,14 @@ def test_quoted_names_from_a_real_gemini_model_are_resolved():
         connect alimentation.p_power_out to actionneur.p_power_in;
         connect interfaceCommande.p_cmd_out to actionneur.p_cmd_in;
     }
-    satisfy 'REQ-01' by 'Actionneur moteur (vérin électrique)';
+    part 'actionneur principal' : 'Actionneur moteur (vérin électrique)';
+    requirement req01 : REQ_01;
+    satisfy req01 by 'actionneur principal';
 }"""
     rep = check_model_semantics(code, [{"id": "REQ-01"}], [{"name": "Actionneur moteur (vérin électrique)"}])
     assert rep.ok, rep.errors
     model = parse_model(code)
-    assert model.satisfies == [("REQ-01", "Actionneur moteur (vérin électrique)")]
+    assert model.satisfies == [("REQ-01", "actionneur principal")]
 
 
 def test_component_names_with_symbols_and_small_words_match_their_part_def():
@@ -299,3 +303,40 @@ def test_unreachable_state():
 }"""
     rep = check_model_semantics(code)
     assert any(i.code == "STM-UNREACHABLE" and i.element.endswith(".C") for i in rep.errors)
+
+
+def test_satisfy_rejects_definitions_and_unknown_req_types_for_lsp_portability():
+    part_def_target = """package P {
+    requirement def REQ_01 { doc /* R1 */ }
+    requirement req01 : REQ_01;
+    part def VehiclePowertrainSystem;
+    satisfy req01 by VehiclePowertrainSystem;
+}"""
+    assert "SAT-TARGET-IS-DEF" in _codes(check_model_semantics(part_def_target, [{"id": "REQ-01"}]))
+
+    req_def_source = """package P {
+    requirement def REQ_01 { doc /* R1 */ }
+    part def VehiclePowertrainSystem;
+    part systemInstance : VehiclePowertrainSystem;
+    satisfy REQ_01 by systemInstance;
+}"""
+    assert "SAT-REQ-IS-DEF" in _codes(check_model_semantics(req_def_source, [{"id": "REQ-01"}]))
+
+    bad_req_type = """package P {
+    requirement def REQ_01 { doc /* R1 */ }
+    requirement req01 : Req01;
+    part def VehiclePowertrainSystem;
+    part systemInstance : VehiclePowertrainSystem;
+    satisfy req01 by systemInstance;
+}"""
+    assert "REQ-TYPE-UNKNOWN" in _codes(check_model_semantics(bad_req_type, [{"id": "REQ-01"}]))
+
+    portable = """package P {
+    requirement def REQ_01 { doc /* R1 */ }
+    requirement req01 : REQ_01;
+    part def VehiclePowertrainSystem;
+    part systemInstance : VehiclePowertrainSystem;
+    satisfy req01 by systemInstance;
+}"""
+    rep = check_model_semantics(portable, [{"id": "REQ-01"}])
+    assert rep.ok, rep.errors

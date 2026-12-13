@@ -138,7 +138,9 @@ class SysMLModel:
     part_defs: dict[str, PartDef] = field(default_factory=dict)
     part_usages: dict[str, PartDef] = field(default_factory=dict)  # top-level assembly usages
     requirements: dict[str, str] = field(default_factory=dict)  # REQ-id -> doc
+    requirement_usages: dict[str, str] = field(default_factory=dict)  # usage name -> req def name
     satisfies: list[tuple[str, str]] = field(default_factory=list)  # (REQ-id, target)
+    raw_satisfies: list[tuple[str, str]] = field(default_factory=list)  # (raw src, raw target)
     state_machines: list[StateMachine] = field(default_factory=list)
     action_flows: list[ActionFlow] = field(default_factory=list)
     top_usages: dict[str, str] = field(default_factory=dict)  # `part system : Sys;` outside part defs
@@ -249,6 +251,7 @@ def parse_model(code: str) -> SysMLModel:
         model.package = pkg.name
     model.doc = (pkg.doc if pkg is not None and pkg.doc else "") or _first_doc(tree)
 
+    raw_satisfy_pairs: list[tuple[str, str]] = []
     for el, _parent in walk(tree):
         if el.is_def and el.name:
             model.definitions.setdefault(el.name, el.kind)
@@ -261,9 +264,16 @@ def parse_model(code: str) -> SysMLModel:
                 model.requirements[normalize_req_id(el.name)] = el.doc
         elif el.name and el.kind not in ("feature", "package", "root"):
             model.usage_names.add(el.name)
+            if el.kind == "requirement":
+                model.requirement_usages[el.name] = short_name(el.type) if el.type else ""
         for r in el.relations:
             if r.kind == "satisfy" and r.src:
-                model.satisfies.append((normalize_req_id(r.src), r.dst))
+                raw_satisfy_pairs.append((r.src, r.dst))
+
+    for raw_src, raw_dst in raw_satisfy_pairs:
+        model.raw_satisfies.append((raw_src, raw_dst))
+        resolved_req = model.requirement_usages.get(_unquote(raw_src)) or raw_src
+        model.satisfies.append((normalize_req_id(resolved_req), raw_dst))
 
     for el in _top_level_parts(tree):
         if el.name:
