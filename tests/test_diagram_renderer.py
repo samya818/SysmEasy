@@ -168,3 +168,19 @@ def test_seq_view_orders_messages_by_events():
     view = _render_sysml(code, "seq")
     order = [view.index(f"{m} : ") for m in ("sub", "pub", "del")]
     assert order == sorted(order)
+
+
+def test_general_view_hides_trace_requirement_usages():
+    code = """package P {
+    requirement def REQ_01 { doc /* Keep level below limit. */ }
+    requirement req01 : REQ_01;
+    part def Controller { attribute level : Real; }
+    part ctrl : Controller;
+    satisfy req01 by ctrl;
+}"""
+    general = _render_sysml(code, "general")
+    assert "REQ_01" not in general
+    assert "req01" not in general
+    assert "<<part def>>" in general and "<<part>>" in general
+    req = _render_sysml(code, "req")
+    assert "REQ-01" in req and "<<satisfy>>" in req

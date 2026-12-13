@@ -436,7 +436,8 @@ def _general(parsed: ParsedSysML, proj: str) -> list[str]:
                 lines.append(f"{indent}}}")
             elif el.is_def and el.name and not _is_trace_requirement(el):
                 emit_definition(el, indent)
-            elif not el.is_def and el.name and el.kind in (_STRUCTURE_KINDS | _BEHAVIOUR_KINDS) and not el.direction:
+            elif (not el.is_def and el.name and el.kind in (_STRUCTURE_KINDS | _BEHAVIOUR_KINDS)
+                  and not el.direction and not _is_trace_requirement(el)):
                 emit_usage(el, el.name, indent)
 
     top = [el for el in tree.children if el.kind == "package"]
