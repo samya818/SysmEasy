@@ -55,6 +55,15 @@
                 <i data-lucide="panel-right" class="w-4 h-4"></i>
             </button>
 
+            <button id="btn-copy-sysml" onclick="copySysml()" disabled class="p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed" title="Copier le modèle SysML v2 final">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Copy SysML</span>
+            </button>
+            <button id="btn-export-sysml" onclick="exportSysml()" disabled class="p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed" title="Télécharger le modèle SysML v2 final">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Export .sysml</span>
+            </button>
+
             <button onclick="resetConversation()" class="p-2 sm:px-3.5 sm:py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200 transition flex items-center gap-1.5" title="Réinitialiser">
                 <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-slate-500"></i>
                 <span class="hidden sm:inline">Réinitialiser</span>
@@ -185,6 +194,8 @@
         let attachedFileName = "";
         let attachedFileContent = "";
         let isSending = false;
+        let exportableSysmlCode = "";
+        let exportableModelName = "";
 
         function escapeHtml(str) {
             return String(str || "")
@@ -351,6 +362,10 @@
                 flowTurns.push({ label: lastUserLabel, items });
                 renderFlow();
             }
+
+            exportableSysmlCode = typeof data.sysml_code === "string" ? data.sysml_code : "";
+            exportableModelName = typeof data.model_name === "string" ? data.model_name : "";
+            updateSysmlExportButtons();
         }
 
         let flowTurns = [];
@@ -401,6 +416,38 @@
                     </div>
                 </details>`;
             }).join("");
+        }
+
+        function updateSysmlExportButtons() {
+            const enabled = exportableSysmlCode.trim().length > 0;
+            for (const id of ["btn-copy-sysml", "btn-export-sysml"]) {
+                const button = document.getElementById(id);
+                button.disabled = !enabled;
+            }
+        }
+
+        async function copySysml() {
+            if (!exportableSysmlCode) return;
+            await navigator.clipboard.writeText(exportableSysmlCode);
+        }
+
+        function exportSysml() {
+            if (!exportableSysmlCode) return;
+            const safeName = (exportableModelName || "sysmeasy_model")
+                .normalize("NFKD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "_")
+                .replace(/^_+|_+$/g, "") || "sysmeasy_model";
+            const blob = new Blob([exportableSysmlCode], {type: "text/x-sysml;charset=utf-8"});
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `${safeName}.sysml`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
         }
 
         async function handleSendMessage(event) {
@@ -465,6 +512,9 @@
             document.getElementById("session-status-text").textContent = "En attente d'un cahier des charges (PDF ou message).";
             flowTurns = [];
             document.getElementById("tool-trace-list").innerHTML = '<p class="text-slate-400 italic">Aucun échange pour l\'instant.</p>';
+            exportableSysmlCode = "";
+            exportableModelName = "";
+            updateSysmlExportButtons();
         }
 
         function toggleMobileSidebar() {

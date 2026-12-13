@@ -216,6 +216,8 @@ class SessionReply:
     pdf_url: str | None = None
     input1_version: str | None = None
     tool_trace: list[dict[str, Any]] = field(default_factory=list)
+    sysml_code: str | None = None
+    model_name: str | None = None
 
 
 def _code_hash(code: str) -> str:
@@ -301,6 +303,23 @@ class AgentSession:
             for c in check["ungrounded_numeric_claims"]
         ]
         return issues
+
+    def exportable_sysml(self) -> tuple[str | None, str | None]:
+        """Return only a syntax/semantic/grounding/review validated SysML model."""
+        if self.blocking_issues():
+            return None, None
+        check = self.last_check
+        if not check or check.get("all_ok") is not True:
+            return None, None
+        review = self.last_review
+        if (
+            review is None
+            or review.get("code_hash") != _code_hash(self.sysml_code)
+            or review.get("verdict") != "conforme"
+        ):
+            return None, None
+        model_name = self.input1.project_name if self.input1 else None
+        return self.sysml_code, model_name
 
     def record_review(self, review: dict[str, Any]) -> None:
         self.last_review = {**review, "code_hash": _code_hash(self.sysml_code)}
@@ -711,6 +730,7 @@ class AgentSession:
             })
 
         new_pdf = self.last_pdf_filename if self.last_pdf_filename != prev_pdf else None
+        sysml_code, model_name = self.exportable_sysml()
         return SessionReply(
             session_id=self.session_id,
             reply_text=loop_res.final_text,
@@ -719,4 +739,6 @@ class AgentSession:
             pdf_url=f"/api/chat/pdf/{new_pdf}" if new_pdf else None,
             input1_version=self.input1.version if self.input1 else None,
             tool_trace=([self._review_trace] if self._review_trace else []) + self._trace_log,
+            sysml_code=sysml_code,
+            model_name=model_name,
         )
