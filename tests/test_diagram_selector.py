@@ -150,5 +150,38 @@ def test_pdf_report_embeds_sysml_code_below_each_diagram(tmp_path):
     assert "part def ValveActuator" in full_text
 
 
+def test_selector_returns_unique_valid_types_bounded_and_single_view():
+    from sysmeasy.methodology.diagram_selector import VALID_DIAGRAM_TYPES, _parse_llm_plan
+
+    plan = _parse_llm_plan(json.dumps({
+        "methodology": "MagicGrid",
+        "diagrams": [
+            {"type": "act", "title": "Flux", "comment": "Enchaînement."},
+            {"type": "act", "title": "Doublon", "comment": "Redondant."},
+            {"type": "invalid_type", "title": "Invalide", "comment": "Ignoré."},
+            {"type": "req", "title": "Exigences", "comment": "Traçabilité."},
+            {"type": "ibd", "title": "Interne", "comment": "Connexions."},
+            {"type": "stm", "title": "États", "comment": "Modes."},
+            {"type": "par", "title": "Budgets", "comment": "Paramètres."},
+        ],
+    }))
+    assert plan is not None
+    types = [d.type for d in plan.diagrams]
+    assert 1 <= len(types) <= 4
+    assert len(types) == len(set(types))
+    assert all(t in VALID_DIAGRAM_TYPES for t in types)
+    assert types == ["act", "req", "ibd", "stm"]
+
+    single = _parse_llm_plan(json.dumps({
+        "methodology": "MagicGrid",
+        "diagrams": [
+            {"type": "act", "title": "Vue unique", "comment": "Génère un seul diagramme complet, lisible et détaillé."}
+        ],
+    }))
+    assert single is not None
+    assert len(single.diagrams) == 1
+    assert single.diagrams[0].type in VALID_DIAGRAM_TYPES
+
+
 
 

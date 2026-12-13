@@ -184,3 +184,43 @@ def test_general_view_hides_trace_requirement_usages():
     assert "<<part def>>" in general and "<<part>>" in general
     req = _render_sysml(code, "req")
     assert "REQ-01" in req and "<<satisfy>>" in req
+
+
+def test_act_uses_only_model_actions_and_never_invents_from_requirements():
+    code = """package P {
+    requirement def REQ_01 { doc /* Exigence purement textuelle sans action. */ }
+    part def Controller;
+    part ctrl : Controller;
+    requirement req01 : REQ_01;
+    satisfy req01 by ctrl;
+}"""
+    act = _render_sysml(code, "act")
+    assert "REQ_01" not in act
+    assert "Exigence purement textuelle" not in act
+    assert "Aucun enchaînement d'actions" in act
+
+
+def test_stm_and_par_never_invent_missing_states_or_budgets():
+    code = """package P {
+    part def ModuleA;
+    part a : ModuleA;
+}"""
+    stm = _render_sysml(code, "stm")
+    assert "Aucune machine à états" in stm
+    par = _render_sysml(code, "par")
+    assert "Somme mass_kg = non spécifiée" in par
+    assert "Somme power_w = non spécifiée" in par
+
+
+def test_render_plantuml_to_png_writes_no_placeholder_on_failure(tmp_path):
+    from unittest.mock import patch
+    from urllib.error import URLError
+
+    from sysmeasy.methodology.diagram_renderer import render_plantuml_to_png
+
+    out = tmp_path / "fail.png"
+    with patch("sysmeasy.methodology.diagram_renderer.urllib.request.urlopen", side_effect=URLError("offline")):
+        ok, msg = render_plantuml_to_png("@startuml\nclass A\n@enduml", str(out))
+    assert ok is False
+    assert "Rendu du diagramme impossible" in msg
+    assert not out.exists()

@@ -24,22 +24,27 @@ from sysmeasy.livrable2_pipeline import Livrable2Result
 VALID_DIAGRAM_TYPES = ("general", "context_bdd", "req", "uc", "ibd", "stm", "act", "seq", "par")
 
 MOTTE_METHODOLOGY_PROMPT = """Tu es un architecte MBSE expert en méthodologies génériques MagicGrid, HarmonySE et ARCADIA.
-Analyse la sémantique du cahier des charges et du modèle validé. Ne suis aucune règle fondée sur un mot-clé, un domaine ou un exemple particulier.
+N'utilise pas une règle fondée sur des mots-clés ou des exemples.
+Analyse la sémantique du cahier des charges et du modèle validé.
 
 Choisis 1 à 4 vues complémentaires, sans redondance et sans dépasser 4 vues.
 Si l'utilisateur demande explicitement une vue unique ou un diagramme unique, retourne exactement 1 vue.
+Si une vue est déjà suffisante pour représenter toute l'information demandée, n'en ajoute pas d'autres pour paraître plus complet.
 Choisis la vue qui représente le concept principal du modèle :
-- `general` ou `context_bdd` : structure, composition, hiérarchie ou spécialisation ;
+- `act` : opérations, successeurs, décisions, boucles, calculs ou échanges temporels ;
 - `ibd` : interfaces, ports, flux ou connexions entre usages ;
-- `stm` : états, modes ou transitions explicitement présents ;
-- `act` : opérations, successeurs, décisions, boucles, calculs ou enchaînements d'actions ;
+- `stm` : états, modes ou transitions explicitement modélisés ;
+- `context_bdd` ou `general` : hiérarchie, composition, structure ou spécialisation ;
 - `seq` : interactions ordonnées entre participants ;
-- `req` : exigences et satisfaction, surtout si la traçabilité est essentielle ;
+- `req` : exigences paramétrées et satisfaction, surtout si la traçabilité est essentielle ;
 - `uc` : acteurs externes et cas d'utilisation distincts ;
-- `par` : budgets numériques vraiment nécessaires.
+- `par` : uniquement pour les budgets numériques essentiels.
 
 N'ajoute une vue secondaire que si elle apporte une information absente de la vue principale.
 Une vue complète est préférable à plusieurs vues redondantes.
+Ne fais pas passer une opération algorithmique pour une architecture matérielle.
+Ne crée pas de modes ou d'étapes pour enrichir le modèle.
+Toute vue doit représenter uniquement le modèle validé existant.
 N'invente aucun composant, port, état, action, exigence, valeur ou relation absent du modèle validé.
 Pour ACT, utilise uniquement les actions réelles du modèle ; pour STM, utilise uniquement les états réels.
 MagicGrid peut être choisi comme méthode générale, mais le choix final reste fondé sur le modèle et la demande.
@@ -49,7 +54,7 @@ Réponds UNIQUEMENT en JSON valide sans jargon technique :
   "methodology": "MagicGrid" | "HarmonySE" | "ARCADIA",
   "diagrams": [
     {
-      "type": "context_bdd|req|uc|ibd|stm|act|par",
+      "type": "general|context_bdd|req|uc|ibd|stm|act|seq|par",
       "title": "Titre court en français",
       "comment": "1 phrase simple et claire expliquant ce que montre ce schéma.",
       "layout_direction": "RIGHT" | "DOWN",

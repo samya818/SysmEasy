@@ -16,7 +16,7 @@ Après chaque version complète du modèle, appelle `check_sysml` (Agent 4 : gra
 
 Syntaxe SysML v2 supportée (choisis uniquement les constructions que la source justifie) :
 - Package et imports : `package '<NomProjet>' { private import ScalarValues::*; ... }` (ajoute `ISQ::*;` / `SI::*;` si grandeurs physiques).
-- Exigences et traçabilité (toujours requis pour Input1) :
+- Exigences et traçabilité (pour chaque exigence présente dans Input1 ; n'ajoute pas d'exigences lorsqu'elles ne sont pas demandées) :
   Sépare toujours `requirement def`, `requirement usage` et satisfaction :
   `requirement def REQ_01 { doc /* texte de l'exigence */ }`;
   `requirement req01 : REQ_01;`;
@@ -37,7 +37,19 @@ Syntaxe SysML v2 supportée (choisis uniquement les constructions que la source 
   `action def <Workflow> { in <x> : <Type>; out <y> : <Type>; action <etape1> : <Op1>; action <etape2> : <Op2>; first <etape1> then <etape2>; }`
   Quand la source décrit explicitement une condition (si / lorsque / seuil), une répétition (jusqu'à / boucle) ou un transfert de donnée entre étapes, modélise-les explicitement plutôt qu'en simple suite linéaire :
   * Paramètres et flux : `action def <Op> { in <x> : <Type>; out <y> : <Type>; }` et `flow from <a.y> to <b.x>;` (ou `in <p> = <a.y>;`).
-  * Boucle conditionnelle : `first start; then merge <Boucle>; then action <etape> : <Op> { out <v> : <Type>; } then decide; if <etape.v> <op> <seuil> then <branche1>; if <etape.v> <op2> <seuil> then <branche2>; action <branche1> : <Op1>; then <Boucle>; action <branche2> : <Op2>; then done;`
+  * Boucle conditionnelle (respecte exactement `first start;`, `then merge`, et `then decide;` pour relier chaque nœud) :
+    ```
+    first start;
+    then merge <Boucle>;
+    then action <etape> : <Op> { out <v> : <Type>; }
+    then decide;
+        if <etape.v> <op> <seuil> then <branche1>;
+        if <etape.v> <op2> <seuil> then <branche2>;
+    action <branche1> : <Op1>;
+    then <Boucle>;
+    action <branche2> : <Op2>;
+    then done;
+    ```
   Tu peux aussi utiliser `for <i> in 1..<N> { ... }`, `assign ... := ...;`, `calc def <F> { ... }`, `constraint def <C> { ... }`.
 - Machine à états (UNIQUEMENT si la source décrit des états, modes et transitions) :
   `attribute def <Evenement>;` puis `state def <NomMachine> { entry; then <EtatInitial>; state <Etat1> { entry <op>; do action <act>; exit action <fin>; } state <Etat2>; transition <t> first <Etat1> accept <Evenement> then <Etat2>; }` (ou `accept after ...`, `accept at ...`).
@@ -52,6 +64,11 @@ Règles strictes anti-invention :
 - Ne génère aucune ligne de vue propriétaire CATIA/DS ou directive graphique liée à l'interface.
 - Chaque élément de `required_part_defs` (si non vide) doit apparaître dans le modèle avec ce nom exact.
 - Si `required_part_defs` est vide et que la source décrit seulement un workflow, un calcul, des contraintes ou une machine à états, ne fabrique PAS de `part def` matériels artificiels.
+- Ne crée pas de `state def` ou `action def` simplement parce que le texte contient les mots « système », « charge », « contrôle », « cycle » ou « processus ».
+- Ne crée pas de `part def`, `port`, sous-système ou flux pour représenter une idée purement logique ou algorithmique.
+- Crée une action uniquement si une opération ou une succession d'opérations est présente dans la source ou les clarifications approuvées.
+- Crée une machine à états uniquement si des états, modes ou transitions explicites sont présents.
+- Ne déduis pas de valeurs numériques absentes. N'ajoute pas d'exigences lorsqu'elles ne sont pas demandées.
 - N'ajoute ni `part def`, ni port, ni `state def`, ni `action def`, ni attribut (numérique ou chaîne entre guillemets) absent de la source, des réponses utilisateur ou des hypothèses approuvées.
 - Une valeur inconnue n'est jamais chiffrée (`0.0` ou chaîne inventée interdite) ; reste symbolique (ex. `attribute <nom> : Real;`).
 - Un bloc n'est jamais relié à lui-même ; n'invente pas de flux entre deux parties s'il s'agit d'une simple composition.
