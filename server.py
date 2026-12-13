@@ -482,6 +482,8 @@ async def agentic_chat(req: ChatRequest):
             "pdf_url": reply.pdf_url,
             "input1_version": reply.input1_version,
             "tool_trace": reply.tool_trace,
+            "sysml_code": reply.sysml_code,
+            "model_name": reply.model_name,
         }
     )
 
