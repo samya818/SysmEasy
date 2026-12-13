@@ -17,13 +17,13 @@ Après chaque version complète du modèle, appelle `check_sysml` (Agent 4 : gra
 Syntaxe SysML v2 supportée (choisis uniquement les constructions que la source justifie) :
 - Package et imports : `package '<NomProjet>' { private import ScalarValues::*; ... }` (ajoute `ISQ::*;` / `SI::*;` si grandeurs physiques).
 - Exigences et traçabilité (pour chaque exigence présente dans Input1 ; n'ajoute pas d'exigences lorsqu'elles ne sont pas demandées) :
-  Sépare toujours `requirement def`, `requirement usage` et satisfaction :
-  `requirement def REQ_01 { doc /* texte de l'exigence */ }`;
-  `requirement req01 : REQ_01;`;
-  `satisfy req01 by systemAssemblyInstance;`.
-  N'utilise jamais directement une `requirement def` ou une `part def` dans `satisfy`.
-  Utilise des identifiants techniques sans tiret ni guillemet pour les références ;
-  le libellé humain `REQ-01` peut rester dans `doc`.
+  Sépare toujours `requirement def`, `requirement usage`, `part usage` et satisfaction (strictement requis pour la portabilité SysML v2 / CATIA Magic) :
+  `requirement def REQ_01 { doc /* texte de l'exigence */ }`
+  `requirement req01 : REQ_01;`
+  `part systemAssemblyInstance : <SystemPartDef>;`
+  `satisfy req01 by systemAssemblyInstance;`
+  N'utilise JAMAIS directement une `requirement def` ni une `part def` dans `satisfy` (les deux côtés de `satisfy ... by ...` doivent être des usages).
+  Utilise exactement le même identifiant dans `requirement def <ID>` et `requirement <u_id> : <ID>;` (sans tiret ni guillemet, ex. `REQ_01`) ; le libellé humain `REQ-01` peut rester dans `doc`.
   Une exigence paramétrée peut aussi porter `subject <x> : <Type>;`, `attribute ...;`, `require constraint { ... }`, `assume constraint { ... }`.
 - Structure, spécialisation, composition imbriquée et multiplicités :
   `attribute def <TypeAttr> { ... }`, `item def <Item>;`, `part def <SousType> :> <Base>;`, `ref part <r> : <Type>;`.

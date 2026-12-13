@@ -14,8 +14,10 @@ from sysmeasy.verification.sysml_model import (
     PartDef,
     PortDecl,
     SysMLModel,
+    _unquote,
     component_key,
     normalize_name,
+    normalize_req_id,
     parse_model,
     sysml_identifier,
 )
@@ -71,10 +73,35 @@ def _check_traceability(model: SysMLModel, requirements: Iterable[Any], componen
     for rid in model.requirements:
         if req_ids and rid not in req_ids:
             rep.warnings.append(Issue("REQ-UNKNOWN", rid, f"{rid} est dans le modèle mais pas dans Input1."))
-    known_targets = set(model.definitions) | model.usage_names | set(model.top_usages)
-    for rid, target in model.satisfies:
-        if target and target.split(".")[0] not in known_targets:
-            rep.errors.append(Issue("SAT-TARGET-UNKNOWN", rid, f"`satisfy '{rid}' by {target}` vise un élément inexistant."))
+    for req_usage, req_type in model.requirement_usages.items():
+        if req_type and req_type not in model.definitions:
+            rep.errors.append(Issue(
+                "REQ-TYPE-UNKNOWN", req_usage,
+                f"`requirement {req_usage} : {req_type}` référence une `requirement def` inexistante.",
+                f"Utiliser le nom exact de la `requirement def` déclarée (ex. `REQ_01`) ou déclarer `requirement def {req_type}`.",
+            ))
+
+    usage_targets = model.usage_names | set(model.top_usages)
+    for raw_src, target in model.raw_satisfies:
+        src_name = _unquote(raw_src)
+        rid = normalize_req_id(model.requirement_usages.get(src_name) or raw_src)
+        if src_name not in model.requirement_usages and model.definitions.get(src_name) == "requirement":
+            rep.errors.append(Issue(
+                "SAT-REQ-IS-DEF", src_name,
+                f"`satisfy {raw_src} by {target}` utilise la `requirement def` au lieu d'un usage.",
+                f"Déclarer `requirement reqXX : {src_name};` puis écrire `satisfy reqXX by {target};`.",
+            ))
+        if target:
+            target_root = target.split(".")[0]
+            if target_root not in usage_targets:
+                if target_root in model.definitions:
+                    rep.errors.append(Issue(
+                        "SAT-TARGET-IS-DEF", rid,
+                        f"`satisfy '{rid}' by {target}` vise une définition (`{model.definitions[target_root]} def`), pas un usage (`Feature`).",
+                        f"Déclarer un usage (ex. `part systemInstance : {target_root};`) puis écrire `satisfy ... by systemInstance;`.",
+                    ))
+                else:
+                    rep.errors.append(Issue("SAT-TARGET-UNKNOWN", rid, f"`satisfy '{rid}' by {target}` vise un élément inexistant."))
 
     element_keys = {
         key
@@ -140,6 +167,10 @@ def _check_structure(model: SysMLModel, rep: SemanticReport) -> None:
     for p in model.part_defs.values():
         if not p.parts and p.name not in used_types and root is not None:
             rep.warnings.append(Issue("STRUCT-ORPHAN", p.name, f"`part def {p.name}` n'est utilisé dans aucun assemblage."))
+
+    for uname, utype in model.top_usages.items():
+        if utype and utype not in model.definitions:
+            rep.errors.append(Issue("PART-TYPE-UNKNOWN", uname, f"`part {uname} : {utype}` utilise un type non défini."))
 
     for assembly in model.assemblies():
         for usage, type_name in (*assembly.parts.items(), *assembly.refs.items()):

@@ -69,7 +69,7 @@ def test_chat_pdf_alerts_single_source_of_truth(tmp_path):
     sysml_code = (
         "package 'TestAlignSystem' {\n"
         "    port def PowerPort;\n"
-        "    requirement def 'REQ-01' { doc /* Target 1 */ }\n"
+        "    requirement def REQ_01 { doc /* Target 1 */ }\n"
         "    part def Comp1 {\n"
         "        attribute mass_kg : Real = 1.0;\n"
         "        out port p_out : PowerPort;\n"
@@ -83,7 +83,9 @@ def test_chat_pdf_alerts_single_source_of_truth(tmp_path):
         "        part c2 : Comp2;\n"
         "        connect c1.p_out to c2.p_in;\n"
         "    }\n"
-        "    satisfy 'REQ-01' by TestAlign;\n"
+        "    part testAlign : TestAlign;\n"
+        "    requirement req01 : REQ_01;\n"
+        "    satisfy req01 by testAlign;\n"
         "}"
     )
     assert session._tool_check_sysml(sysml_code)["all_ok"] is True

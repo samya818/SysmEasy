@@ -55,11 +55,11 @@
                 <i data-lucide="panel-right" class="w-4 h-4"></i>
             </button>
 
-            <button id="btn-copy-sysml" onclick="copySysml()" disabled class="p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed" title="Copier le modèle SysML v2 final">
+            <button id="btn-copy-sysml" onclick="copySysml()" disabled class="p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent" title="Copier le modèle SysML v2 final">
                 <i data-lucide="copy" class="w-3.5 h-3.5"></i>
-                <span class="hidden sm:inline">Copy SysML</span>
+                <span id="btn-copy-sysml-label" class="hidden sm:inline">Copy SysML</span>
             </button>
-            <button id="btn-export-sysml" onclick="exportSysml()" disabled class="p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed" title="Télécharger le modèle SysML v2 final">
+            <button id="btn-export-sysml" onclick="exportSysml()" disabled class="p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent" title="Télécharger le modèle SysML v2 final">
                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
                 <span class="hidden sm:inline">Export .sysml</span>
             </button>
@@ -428,7 +428,23 @@
 
         async function copySysml() {
             if (!exportableSysmlCode) return;
-            await navigator.clipboard.writeText(exportableSysmlCode);
+            try {
+                await navigator.clipboard.writeText(exportableSysmlCode);
+            } catch {
+                const ta = document.createElement("textarea");
+                ta.value = exportableSysmlCode;
+                ta.style.position = "fixed";
+                ta.style.opacity = "0";
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand("copy");
+                ta.remove();
+            }
+            const label = document.getElementById("btn-copy-sysml-label");
+            if (label) {
+                label.textContent = "Copié !";
+                setTimeout(() => { label.textContent = "Copy SysML"; }, 1800);
+            }
         }
 
         function exportSysml() {

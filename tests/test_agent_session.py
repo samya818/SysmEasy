@@ -9,7 +9,7 @@ NO_GAPS = '{"blocking_gaps": [], "non_blocking_gaps": [], "approved_assumptions"
 VALID_SYSML = """package 'DroneLivraison' {
     private import ScalarValues::*;
     port def PowerPort;
-    requirement def 'REQ-01' {
+    requirement def REQ_01 {
         doc /* Autonomie 30 min, colis <= 2 kg. */
     }
     part def Batterie {
@@ -23,7 +23,9 @@ VALID_SYSML = """package 'DroneLivraison' {
         part mot : Moteur;
         connect bat.p_out to mot.p_in;
     }
-    satisfy 'REQ-01' by Drone;
+    part drone : Drone;
+    requirement req01 : REQ_01;
+    satisfy req01 by drone;
 }"""
 
 
@@ -263,7 +265,7 @@ def test_physics_unknown_value_stays_unknown(tmp_path):
 def test_stm_view_requires_transitions(tmp_path):
     session = AgentSession(output_dir=str(tmp_path), session_id="stm", client=_FakeGeminiClient([]))
     session._tool_save_input1("Drone", "Desc", [{"id": "REQ-01", "text": "R1"}], [{"name": "Batterie"}, {"name": "Moteur"}])
-    with_states = VALID_SYSML.replace("satisfy 'REQ-01' by Drone;", "satisfy 'REQ-01' by Drone;\n    state def Modes { state Repos; state Vol; }")
+    with_states = VALID_SYSML.replace("satisfy req01 by drone;", "satisfy req01 by drone;\n    state def Modes { state Repos; state Vol; }")
     session._tool_check_sysml(with_states)
     res = session._tool_validate_diagram("stm")
     assert res["ok"] is False and "transitions" in res["reason"]
