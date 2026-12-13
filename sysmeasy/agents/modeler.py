@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from sysmeasy.contracts.agent_loop import run_agent_loop
+from sysmeasy.methodology.diagram_selector import VALID_DIAGRAM_TYPES
 from sysmeasy.verification.sysml_model import sysml_identifier
 
 AGENT_NAME = "Agent 3 (modélisation)"
@@ -34,7 +35,10 @@ Syntaxe SysML v2 supportée (choisis uniquement les constructions que la source 
   * Ports directionnels typés (`port def <TypePort>;`, `in port` / `out port`, `connect <a>.<p_out> to <b>.<p_in>;`) quand la source décrit des flux orientés entre sous-systèmes ; un port `in` distinct par flux entrant.
 - Comportement par actions (UNIQUEMENT si la source décrit un enchaînement d'actions, un workflow, une boucle ou un calcul) :
   `action def <Workflow> { in <x> : <Type>; out <y> : <Type>; action <etape1> : <Op1>; action <etape2> : <Op2>; first <etape1> then <etape2>; }`
-  Tu peux utiliser `flow from <a.out> to <b.in>;`, `merge`, `decide; if <cond> then <cible1>; if <cond2> then <cible2>;`, `for <i> in 1..<N> { ... }`, `assign ... := ...;`, `calc def <F> { ... }`, `constraint def <C> { ... }`.
+  Quand la source décrit explicitement une condition (si / lorsque / seuil), une répétition (jusqu'à / boucle) ou un transfert de donnée entre étapes, modélise-les explicitement plutôt qu'en simple suite linéaire :
+  * Paramètres et flux : `action def <Op> { in <x> : <Type>; out <y> : <Type>; }` et `flow from <a.y> to <b.x>;` (ou `in <p> = <a.y>;`).
+  * Boucle conditionnelle : `first start; then merge <Boucle>; then action <etape> : <Op> { out <v> : <Type>; } then decide; if <etape.v> <op> <seuil> then <branche1>; if <etape.v> <op2> <seuil> then <branche2>; action <branche1> : <Op1>; then <Boucle>; action <branche2> : <Op2>; then done;`
+  Tu peux aussi utiliser `for <i> in 1..<N> { ... }`, `assign ... := ...;`, `calc def <F> { ... }`, `constraint def <C> { ... }`.
 - Machine à états (UNIQUEMENT si la source décrit des états, modes et transitions) :
   `attribute def <Evenement>;` puis `state def <NomMachine> { entry; then <EtatInitial>; state <Etat1> { entry <op>; do action <act>; exit action <fin>; } state <Etat2>; transition <t> first <Etat1> accept <Evenement> then <Etat2>; }` (ou `accept after ...`, `accept at ...`).
 
@@ -93,6 +97,8 @@ def run_modeler(session: Any, instructions: str = "", *, max_steps: int = 8) -> 
         "steps_used": result.steps_used,
         "message": result.final_text,
     }
-    if not out["ok"]:
+    if out["ok"]:
+        out["available_views"] = [t for t in VALID_DIAGRAM_TYPES if session._diagram_readiness(t)[0]]
+    else:
         out["remaining_errors"] = session.blocking_issues()
     return out

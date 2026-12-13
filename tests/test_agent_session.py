@@ -267,3 +267,31 @@ def test_stm_view_requires_transitions(tmp_path):
     session._tool_check_sysml(with_states)
     res = session._tool_validate_diagram("stm")
     assert res["ok"] is False and "transitions" in res["reason"]
+
+
+def test_run_modeler_reports_available_views(tmp_path):
+    from sysmeasy.agents.modeler import run_modeler
+
+    code = """package WorkflowSys {
+    requirement def REQ_01 { doc /* Run step one then step two. */ }
+    part def Controller;
+    part ctrl : Controller;
+    requirement req01 : REQ_01;
+    satisfy req01 by ctrl;
+    action def RunWorkflow {
+        action step1;
+        action step2;
+        first step1 then step2;
+    }
+}"""
+    client = _FakeGeminiClient([
+        _call("check_sysml", sysml_code=code),
+        _text("ok"),
+    ])
+    session = AgentSession(output_dir=str(tmp_path), session_id="views", client=client)
+    session._tool_save_input1("WorkflowSys", "Desc", [{"id": "REQ-01", "text": "R1"}])
+    res = run_modeler(session)
+    assert res["ok"] is True
+    assert "act" in res["available_views"]
+    assert "req" in res["available_views"]
+    assert "general" in res["available_views"]
